@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ note.title }}</title>
+</head>
+<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto; line-height: 1.6;">
+    <p>
+        <a href="{% url 'notes_list' %}">&larr; Все заметки</a> |
+        <a href="{% url 'reminders_list' %}">Напоминания</a> |
+        <a href="{% url 'statistics' %}">Статистика</a>
+    </p>
+
+    <div style="border: 1px solid #ccc; padding: 25px; border-radius: 8px; background: #fafafa;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h1 style="margin-top: 0;">{{ note.title }}</h1>
+            {% if note.is_pinned %}
+            {% endif %}
+        </div>
+
+        <p style="color: #666; font-size: 0.9em;">
+            <strong>ID:</strong> #{{ note.id }} &nbsp;|&nbsp; 
+            <strong>Создано:</strong> {{ note.created_at|date:"d.m.Y H:i" }} &nbsp;|&nbsp; 
+            <strong>Обновлено:</strong> {{ note.updated_at|date:"d.m.Y H:i" }}
+        </p>
+
+        <hr style="border: none; border-top: 1px solid #ddd; margin: 20px 0;">
+
+        <div style="font-size: 1.1em; white-space: pre-wrap;">{{ note.content }}</div>
+
+        {% if note.tags %}
+            <div style="margin-top: 25px;">
+                <strong>Теги:</strong>
+                {% for tag in note.tags %}
+                    <span style="background: #e2e3e5; color: #383d41; padding: 3px 8px; border-radius: 4px; font-size: 0.85em; margin-right: 5px;">
+                        #{{ tag }}
+                    </span>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+</body>
+</html>

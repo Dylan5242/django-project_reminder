@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Проверка на дату</title>
+</head>
+<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto;">
+    <p><a href="/reminders/">&larr; Назад ко всем напоминаниям</a></p>
+
+    <h1>Проверка расписания на дату</h1>
+
+    <!-- Форма выбора даты -->
+    <form method="get" style="margin-bottom: 25px;">
+        <label>Выберите дату: </label>
+        <input type="date" name="date" value="{{ target_date|date:'Y-m-d' }}" required>
+        <button type="submit">Проверить</button>
+    </form>
+
+    <hr>
+
+    <h3>Результаты на {{ target_date }}:</h3>
+
+    {% if is_free %}
+        <p style="color: green; font-size: 1.2em;">На этот день дел нет (день свободен)!</p>
+    {% else %}
+        <p style="color: #b22222;">Запланировано задач: {{ count }}</p>
+        <ul>
+            {% for r in reminders %}
+                <li>
+                    <strong>{{ r.title }}</strong> 
+                    (Время: {{ r.due_time|default:"весь день" }}, Приоритет: {{ r.priority.label }})
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+</body>
+</html>

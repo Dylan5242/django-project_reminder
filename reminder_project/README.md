@@ -96,3 +96,23 @@ python3 -m unittest backend/tests_backend.py -v
 
 4. **Создайте `notes_app/urls.py` и свяжите с `mynotes_project/urls.py`.**
 5. **Создайте HTML-шаблоны в `notes_app/templates/notes_app/`.**
+
+## SQL и демонстрационные страницы
+
+Проект использует SQLite. Схема таблиц и внешних ключей находится в
+[`sql/schema.sql`](./sql/schema.sql), а учебные параметризованные запросы —
+в [`sql/queries.sql`](./sql/queries.sql). Для переноса исходных JSON-данных
+в SQLite выполните:
+
+```bash
+python db/import_json.py
+```
+
+В Django доступны три страницы для демонстрации SQL:
+
+- `/reminders/related/` — `LEFT JOIN` выводит напоминание, связанную заметку
+  и категорию в одной таблице;
+- `/search/` — выбранная пользователем дата передаётся в `request.GET` и
+  используется в параметризованном запросе `WHERE due_date = ?`;
+- `/statistics/` — агрегаты `COUNT(*)` и группировки `GROUP BY` передаются
+  из представления в шаблон через контекст.

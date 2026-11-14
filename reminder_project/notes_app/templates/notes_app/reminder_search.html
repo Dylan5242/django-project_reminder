@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Поиск напоминаний</title></head>
+<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto;">
+    <p><a href="{% url 'notes_list' %}">Заметки</a> |
+        <a href="{% url 'reminders_list' %}">Все напоминания</a> |
+        <a href="{% url 'reminders_with_notes' %}">Связанные данные</a> |
+        <a href="{% url 'statistics' %}">Статистика</a></p>
+    <h1>Поиск напоминаний по дате</h1>
+    <form method="get">
+        <label for="date">Дата:</label>
+        <input id="date" type="date" name="date" value="{{ raw_date }}" required>
+        <button type="submit">Найти</button>
+    </form>
+    {% if error %}<p style="color: #b22222;">{{ error }}</p>{% endif %}
+    {% if searched and not error %}
+        <h2>Результаты: {{ selected_date }}</h2>
+        {% for reminder in reminders %}
+            <p><strong>{{ reminder.title }}</strong> — {{ reminder.priority }}</p>
+        {% empty %}<p>На выбранную дату напоминаний нет.</p>{% endfor %}
+    {% endif %}
+</body>
+</html>

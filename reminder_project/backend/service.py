@@ -48,7 +48,6 @@ class NoteService:
             ]
 
         if pinned_first:
-            # Сначала закрепленные, затем по дате обновления (новые выше)
             notes.sort(key=lambda n: (not n.is_pinned, -n.updated_at.timestamp()))
         else:
             notes.sort(key=lambda n: -n.updated_at.timestamp())

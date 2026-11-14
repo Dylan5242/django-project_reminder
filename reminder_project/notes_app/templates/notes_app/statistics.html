@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Статистика</title></head>
+<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto;">
+    <p><a href="{% url 'notes_list' %}">Заметки</a> |
+        <a href="{% url 'reminders_list' %}">Напоминания</a> |
+        <a href="{% url 'reminders_with_notes' %}">Связанные данные</a> |
+        <a href="{% url 'statistics' %}">Статистика</a></p>
+    <h1>Статистика проекта</h1>
+    <ul>
+        <li>Заметок: {{ counts.total_notes }}</li>
+        <li>Напоминаний: {{ counts.total_reminders }}</li>
+        <li>Выполненных напоминаний: {{ counts.completed_reminders }}</li>
+        <li>Категорий: {{ counts.total_categories }}</li>
+    </ul>
+    <h2>Напоминания по приоритетам</h2>
+    {% for item in priority_stats %}<p>{{ item.priority }}: {{ item.reminders_count }}</p>
+    {% empty %}<p>Данных нет.</p>{% endfor %}
+    <h2>Заметки по категориям</h2>
+    {% for item in category_stats %}<p>{{ item.name }}: {{ item.notes_count }}</p>
+    {% empty %}<p>Данных нет.</p>{% endfor %}
+</body>
+</html>

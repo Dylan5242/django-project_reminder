@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Все напоминания</title>
+</head>
+<body style="font-family: sans-serif; max-width: 900px; margin: 40px auto;">
+    <nav style="margin-bottom: 25px;">
+        <a href="{% url 'notes_list' %}">Заметки</a> |
+        <a href="{% url 'reminders_list' %}">Напоминания</a> |
+        <a href="{% url 'reminders_with_notes' %}">Связанные данные</a> |
+        <a href="{% url 'statistics' %}">Статистика</a>
+    </nav>
+
+    <h1>Все напоминания</h1>
+    <p>
+        Фильтр:
+        <a href="{% url 'reminders_list' %}">все</a> |
+        <a href="{% url 'reminders_list' %}?status=active">активные</a> |
+        <a href="{% url 'reminders_list' %}?status=completed">выполненные</a>
+    </p>
+    <form method="get" action="{% url 'reminder_search' %}" style="margin: 20px 0;">
+        <label for="reminder-date">Найти по дате:</label>
+        <input id="reminder-date" type="date" name="date" required>
+        <button type="submit">Найти</button>
+    </form>
+
+    <table border="1" cellpadding="10" style="border-collapse: collapse; width: 100%;">
+        <thead>
+            <tr style="background: #eee;">
+                <th>ID</th>
+                <th>Задача</th>
+                <th>Срок (дедлайн)</th>
+                <th>Приоритет</th>
+                <th>Статус</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in reminders %}
+            <tr>
+                <td>#{{ r.id }}</td>
+                <td><strong>{{ r.title }}</strong><br><small>{{ r.description }}</small></td>
+                <td>{{ r.due_date }}{% if r.due_time %} в {{ r.due_time }}{% endif %}</td>
+                <td>{{ r.priority.label }}</td>
+                <td>
+                    {% if r.is_completed %}
+                        <span style="color: green;">Выполнено</span>
+                    {% elif r.is_overdue %}
+                        <span style="color: red; font-weight: bold;">Просрочено</span>
+                    {% else %}
+                        Активно
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5">Напоминаний по выбранному фильтру нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>
