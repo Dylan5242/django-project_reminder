@@ -77,16 +77,16 @@ def notes_list(request):
     )
 
 
-def note_detail(request, note_id: int):
+def note_detail(request, note_id=None, slug=None):
     """
-    Детальный просмотр заметки по числовому ID.
+    Детальный просмотр заметки по числовому ID или текстовому slug.
     Демонстрирует получение объекта через get_object_or_404 и обращение к связанным напоминаниям.
     """
-    # 2.1 Получение отдельного объекта по первичному ключу с оптимизацией
-    note = get_object_or_404(
-        Note.objects.select_related("category", "user"),
-        id=note_id,
-    )
+    qs = Note.objects.select_related("category", "user")
+    if slug is not None:
+        note = get_object_or_404(qs, slug=slug)
+    else:
+        note = get_object_or_404(qs, id=note_id)
 
     # 2.2 Получение связанных напоминаний через обратную связь (related_name='reminders')
     related_reminders = note.reminders.all().order_by("due_date")
@@ -265,9 +265,10 @@ def statistics(request):
     # 7.1 Сводные показатели через aggregate()
     counts = Reminder.objects.aggregate(
         total_reminders=Count("id"),
-        completed_reminders=Count("id", filter=Q(is_completed=True)),
-        active_reminders=Count("id", filter=Q(is_completed=False)),
-        critical_reminders=Count("id", filter=Q(priority=Reminder.Priority.CRITICAL)),
+        completed_reminders=Count("id", filter=Q(status=Reminder.Status.COMPLETED)),
+        active_reminders=Count("id", filter=Q(status=Reminder.Status.ACTIVE)),
+        cancelled_reminders=Count("id", filter=Q(status=Reminder.Status.CANCELLED)),
+        critical_reminders=Count("id", filter=Q(is_critical=True)),
     )
 
     note_counts = Note.objects.aggregate(

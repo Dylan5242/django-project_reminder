@@ -8,6 +8,7 @@ urlpatterns = [
     # Заметки
     path('notes/', views.notes_list, name='notes_list'),
     path('notes/<int:note_id>/', views.note_detail, name='note_detail'),
+    path('notes/<slug:slug>/', views.note_detail, name='note_detail_slug'),
 
     # Напоминания
     path('reminders/', views.reminders_list, name='reminders_list'),

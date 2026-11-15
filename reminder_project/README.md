@@ -1,6 +1,6 @@
 # Reminder — Веб-приложение заметок и напоминаний на Django ORM
 
-Веб-приложение **Reminder** предназначено для структурирования персональных заметок, ведения задач и контроля сроков исполнения напоминаний. Проект разработан на базе фреймворка **Django** с использованием объектно-реляционного отображения (**Django ORM**), связей между моделями, миграций, аналитических агрегаций и пагинации.
+Веб-приложение **Reminder** предназначено для структурирования персональных заметок, ведения задач и контроля сроков исполнения напоминаний. Проект разработан на базе фреймворка **Django** с использованием объектно-реляционного отображения (**Django ORM**), связей между моделями, расширенной панели администратора **Django Admin**, контекстных процессоров, вычисляемых полей базы данных (**GeneratedField**), человекочитаемых адресов (**slug**) и отладки SQL-запросов (**Django Debug Toolbar**).
 
 Интерфейс приложения выполнен в строгом минималистичном стиле («белый лист»): чистый фон, высокая информативность, полное отсутствие эмодзи/смайликов и четко выделенные элементы управления (кнопки и бейджи).
 
@@ -22,8 +22,12 @@ reminder_project/
 │   ├── management/
 │   │   └── commands/
 │   │       └── load_initial_data.py # Команда загрузки данных в ORM
-│   ├── migrations/
-│   │   └── 0001_initial.py   # Исходная миграция моделей
+│   ├── migrations/           # История миграций схемы и данных
+│   │   ├── 0001_initial.py
+│   │   ├── 0002_alter_category_description_alter_category_name_and_more.py
+│   │   ├── 0003_note_slug_reminder_is_critical_reminder_status.py
+│   │   ├── 0004_populate_slugs_and_statuses.py
+│   │   └── 0005_alter_note_slug.py
 │   ├── templates/
 │   │   └── notes_app/        # Шаблоны представлений приложения
 │   │       ├── note_detail.html
@@ -33,19 +37,20 @@ reminder_project/
 │   │       ├── reminders_list.html
 │   │       ├── reminders_with_notes.html
 │   │       └── statistics.html
-│   ├── admin.py              # Регистрация моделей в Django Admin
-│   ├── apps.py               # Конфигурация приложения
-│   ├── models.py             # ORM-модели: Category, Note, Reminder
-│   ├── tests.py              # Комплексный набор тестов ORM и представлений
-│   ├── urls.py               # Маршрутизация приложения
+│   ├── admin.py              # Продвинутая настройка Django Admin (Inlines, Actions, Filters)
+│   ├── apps.py               # Конфигурация приложения с verbose_name
+│   ├── context_processors.py # Глобальный контекстный процессор (site_name, счетчики)
+│   ├── models.py             # ORM-модели: Category, Note, Reminder + ReminderManager
+│   ├── tests.py              # 27 модульных и интеграционных тестов
+│   ├── urls.py               # Маршрутизация приложения (включая slug-маршруты)
 │   └── views.py              # Представления на базе Django ORM
 ├── reminder_project/         # Конфигурация проекта Django
-│   ├── settings.py           # Настройки проекта и подключение БД
-│   ├── urls.py               # Корневые маршруты URL
+│   ├── settings.py           # Настройки проекта, DDT, локализация ru-RU, контекстные процессоры
+│   ├── urls.py               # Корневые маршруты URL + __debug__/
 │   └── wsgi.py
 ├── templates/
 │   ├── 404.html              # Информативная страница ошибки 404
-│   └── base.html             # Базовый чистый шаблон («белый лист»)
+│   └── base.html             # Базовый чистый шаблон («белый лист») с глобальными данными
 ├── manage.py                 # Утилита управления Django
 ├── setup.cfg                 # Конфигурация проверки стиля flake8
 └── README.md                 # Документация проекта
@@ -53,74 +58,110 @@ reminder_project/
 
 ---
 
-## 2. Модели ORM и связи
+## 2. Модели ORM, связи и вычисляемые поля
 
-В приложении определены три ключевые модели предметной области с нормализованными внешними ключами:
+В приложении определены три ключевые модели предметной области:
 
 ### 1. `Category` (Категория)
 * **Поля**:
-  * `name` (`CharField(max_length=64, unique=True)`) — уникальное наименование категории;
-  * `description` (`TextField(blank=True)`) — подробное описание назначения категории;
-  * `created_at` (`DateTimeField(auto_now_add=True)`) — дата и время создания.
-* **Связи**:
-  * `notes` (обратная связь One-to-Many от `Note`);
-  * `reminders` (обратная связь One-to-Many от `Reminder`).
+  * `name` (`CharField(max_length=100, unique=True, help_text=...)`) — наименование категории;
+  * `description` (`TextField(blank=True, help_text=...)`) — назначение категории;
+  * `created_at` (`DateTimeField(auto_now_add=True)`).
+* **Связи**: отношение *One-to-Many* к заметкам (`notes`) и напоминаниям (`reminders`).
 
 ### 2. `Note` (Заметка)
 * **Поля**:
   * `user` (`ForeignKey(User, on_delete=CASCADE, related_name="notes")`) — привязка к автору;
-  * `category` (`ForeignKey(Category, on_delete=PROTECT, related_name="notes")`) — категория заметки;
-  * `title` (`CharField(max_length=128)`) — заголовок заметки;
-  * `content` (`TextField()`) — полный текст заметки;
-  * `tags` (`CharField(max_length=128, blank=True)`) — теги через запятую;
-  * `is_pinned` (`BooleanField(default=False)`) — флаг закрепления вверху списка;
-  * `created_at`, `updated_at` (`DateTimeField`) — временные метки.
+  * `category` (`ForeignKey(Category, on_delete=SET_NULL, null=True, blank=True, related_name="notes")`) — категория заметки;
+  * `title` (`CharField(max_length=200, help_text=...)`) — заголовок;
+  * `content` (`TextField(blank=True, help_text=...)`) — содержимое;
+  * `tags` (`CharField(max_length=200, blank=True, help_text=...)`) — теги через запятую;
+  * `is_pinned` (`BooleanField(default=False, help_text=...)`) — флаг закрепления вверху;
+  * `slug` (`SlugField(max_length=220, unique=True, editable=False)`) — уникальный текстовый идентификатор страницы на базе транслитерации (`unidecode`);
+  * `created_at`, `updated_at` (`DateTimeField`).
 * **Методы**:
-  * `tags_list()` — список тегов без пробелов;
-  * `preview(length=120)` — краткий фрагмент текста.
-* **Связи**:
-  * `reminders` (обратная связь One-to-Many от `Reminder`).
+  * `save()` — автоматическая транслитерация заголовка и генерация уникального слага (`slug`);
+  * `get_absolute_url()` — канонический URL карточки заметки (`/notes/<slug>/`);
+  * `tags_list` — список тегов;
+  * `preview()` — краткий фрагмент текста.
+* **Связи**: обратная связь к напоминаниям `reminders`.
 
 ### 3. `Reminder` (Напоминание)
+* **Перечисления (TextChoices)**:
+  * `Priority`: `LOW` (Низкий), `MEDIUM` (Средний), `HIGH` (Высокий), `CRITICAL` (Критический);
+  * `Status`: `ACTIVE` (Активно), `COMPLETED` (Завершено), `CANCELLED` (Отменено).
 * **Поля**:
   * `user` (`ForeignKey(User, on_delete=CASCADE, related_name="reminders")`) — владелец задачи;
-  * `category` (`ForeignKey(Category, on_delete=PROTECT, related_name="reminders")`) — категория;
-  * `note` (`ForeignKey(Note, on_delete=SET_NULL, null=True, blank=True, related_name="reminders")`) — опционально связанная заметка;
-  * `title` (`CharField(max_length=128)`) — наименование напоминания;
-  * `description` (`TextField(blank=True)`) — детальные указания;
-  * `due_date` (`DateField()`) — дата срока исполнения;
-  * `due_time` (`TimeField(null=True, blank=True)`) — время срока исполнения;
-  * `priority` (`CharField(choices=Priority.choices, default=Priority.MEDIUM)`) — приоритет (`low`, `medium`, `high`, `critical`);
-  * `is_completed` (`BooleanField(default=False)`) — статус завершения;
-  * `completed_at` (`DateTimeField(null=True, blank=True)`) — отметка о выполнении;
+  * `category` (`ForeignKey(Category, on_delete=SET_NULL, null=True, blank=True, related_name="reminders")`);
+  * `note` (`ForeignKey(Note, on_delete=SET_NULL, null=True, blank=True, related_name="reminders")`) — привязка к заметке;
+  * `title` (`CharField(max_length=200, help_text=...)`);
+  * `description` (`TextField(blank=True, help_text=...)`);
+  * `due_date` (`DateField(help_text=...)`) — срок исполнения;
+  * `due_time` (`TimeField(null=True, blank=True, help_text=...)`);
+  * `priority` (`CharField(choices=Priority.choices, default=Priority.MEDIUM)`);
+  * `status` (`CharField(max_length=12, choices=Status.choices, default=Status.ACTIVE)`);
+  * `is_critical` (`models.GeneratedField`) — **вычисляемое на уровне БД поле** (`db_persist=True`), рассчитываемое через `Case(When(priority='critical', then=True), default=False)`;
+  * `is_completed` (`BooleanField(default=False)`) — флаг, автоматически синхронизируемый со статусом `COMPLETED`;
   * `created_at`, `updated_at` (`DateTimeField`).
-* **Свойства**:
-  * `priority_label` — русскоязычное обозначение приоритета;
-  * `is_overdue` — индикатор просроченности для незавершенных задач.
+* **Пользовательский менеджер и QuerySet (`ReminderManager`)**:
+  * `.active()` — активные задачи;
+  * `.completed()` — завершенные задачи;
+  * `.cancelled()` — отмененные задачи;
+  * `.for_date(selected_date)` — задачи на указанную дату;
+  * `.overdue()` — активные задачи с истекшим сроком;
+  * `.high_priority()` — задачи с высоким/критическим приоритетом.
 
 ---
 
-## 3. Выполнение требований по запросам Django ORM (Таблица 1)
+## 3. Административная панель Django (Django Admin)
 
-В проекте реализовано и проверено **18 различных ORM-выражений** (минимальное требование — не менее 15), охватывающих все обязательные направления:
-
-| № | Направление | Мин. треб. | Факт | Реализация в проекте | Пример ORM-выражения |
-|---|---|:---:|:---:|---|---|
-| 1 | **Базовое получение данных** | 2 | 3 | Получение полных наборов и единичного объекта по ID | `Note.objects.all()`<br>`get_object_or_404(Note, id=note_id)`<br>`Reminder.objects.all()` |
-| 2 | **Фильтрация** | 4 | 4 | По одному условию, по нескольким, по полю связанной модели и через `exclude()` | 1) `.filter(is_completed=False)`<br>2) `.filter(is_completed=False, priority=...)`<br>3) `.filter(category__name__icontains=...)`<br>4) `.exclude(priority=Reminder.Priority.LOW)` |
-| 3 | **Поиск** | 2 | 2 | По строковому полю и по нескольким полям через `Q` | 1) `Note.objects.filter(title__icontains=q)`<br>2) `Note.objects.filter(Q(title__icontains=q) \| Q(content__icontains=q) \| Q(tags__icontains=q))` |
-| 4 | **Сортировка** | 2 | 2 | По нескольким полям и по полю связанной модели с белым списком полей | 1) `Reminder.objects.order_by('due_date', 'due_time')`<br>2) `Reminder.objects.order_by('category__name', 'due_date')` |
-| 5 | **Работа со связями** | 2 | 3 | Оптимизация `select_related` и обратные связи `reverse relation` | 1) `Reminder.objects.select_related('note', 'category', 'user')`<br>2) `note.reminders.select_related('category').all()`<br>3) `Category.objects.prefetch_related('notes', 'reminders')` |
-| 6 | **Агрегирование и аннотирование** | 2 | 3 | Сводные показатели через `aggregate()` и групповой расчет через `annotate()` | 1) `Reminder.objects.aggregate(total=Count('id'), completed=Count('id', filter=Q(is_completed=True)))`<br>2) `Category.objects.annotate(notes_count=Count('notes', distinct=True), rem_count=Count('reminders', distinct=True))`<br>3) `Reminder.objects.values('priority').annotate(count=Count('id'))` |
-| 7 | **Постраничный вывод** | 1 | 2 | Пагинация с безопасной навигацией через `Paginator` | 1) `Paginator(notes_qs, 4).get_page(page)` для заметок<br>2) `Paginator(reminders_qs, 5).get_page(page)` для напоминаний |
+Административный интерфейс (`/admin/`) глубоко настроен в соответствии с требованиями ПР10:
+* **Локализация**: интерфейс полностью переведен на русский язык (`ru-RU`, часовой пояс `Europe/Moscow`).
+* **Связанные встроенные формы (`ReminderInline`)**: в карточке заметки и категории встроена таблица связанных напоминаний (`admin.TabularInline`, `extra=0`, `can_delete=False`).
+* **Быстрое редактирование (`list_editable`)**:
+  * В `NoteAdmin`: флаг `is_pinned` редактируется прямо в списке;
+  * В `ReminderAdmin`: поле `status` редактируется прямо в списке.
+* **Исключение проблемы N+1 (`list_select_related`)**:
+  * В `ReminderAdmin` включен `list_select_related = ("category", "user", "note")`.
+* **Вычисляемые агрегированные столбцы**:
+  * В `CategoryAdmin` добавлены столбцы количества заметок и напоминаний с сортировкой через `@admin.display` и переопределение `get_queryset()`.
+* **Навигация и автодополнение**:
+  * Иерархия по датам: `date_hierarchy = "due_date"`;
+  * Быстрый поиск в связанных выпадающих списках: `autocomplete_fields = ("category", "note", "user")`.
+* **Массовые действия (Actions)**:
+  * «Отметить выбранные напоминания как выполненные»;
+  * «Вернуть выбранные напоминания в активные»;
+  * «Установить высокий приоритет» (с системными уведомлениями `message_user`).
+* **Просмотр на сайте (`view_on_site = True`)**: в карточке заметки доступна кнопка «Посмотреть на сайте», ведущая на публичный URL `/notes/<slug>/`.
 
 ---
 
-## 4. Развертывание и запуск проекта
+## 4. Контекстный процессор (Context Processor)
+
+В `notes_app/context_processors.py` реализован глобальный процессор `reminder_context`, зарегистрированный в `settings.TEMPLATES`:
+* Автоматически передает во все шаблоны:
+  * `site_name`: `"Reminder"`;
+  * `global_notes_count`: актуальное число заметок в базе данных;
+  * `global_active_reminders_count`: число активных задач.
+* Значения сразу отображаются в шапке и кнопках навигации базового шаблона `base.html`.
+
+---
+
+## 5. Оптимизация запросов и Django Debug Toolbar
+
+В проект встроен инструмент **Django Debug Toolbar**:
+* Подключен в `settings.py` (`debug_toolbar`, `DebugToolbarMiddleware`, `INTERNAL_IPS = ["127.0.0.1"]`) и `urls.py` (`__debug__/`).
+* **Замер оптимизации запросов (`CaptureQueriesContext`)**:
+  * Запрос списка напоминаний без оптимизации связей: **13 SQL-запросов** (проблема N+1).
+  * Запрос с применением `select_related('category', 'note', 'user')`: **1 объединенный SQL-запрос** с `LEFT OUTER JOIN`.
+
+---
+
+## 6. Развертывание и запуск проекта
 
 ### 1. Установка зависимостей
 ```bash
-pip install django flake8
+pip install django django-debug-toolbar unidecode flake8
 ```
 
 ### 2. Применение миграций базы данных
@@ -129,45 +170,29 @@ python manage.py migrate
 ```
 
 ### 3. Загрузка исходных данных через ORM
-Для наполнения базы данных начальными пользователями (`alex_dev`, `anna_student`), категориями, заметками и напоминаниями выполните специальную команду:
 ```bash
 python manage.py load_initial_data
 ```
 
-### 4. Создание учетной записи администратора (при необходимости)
-```bash
-python manage.py createsuperuser
-```
+### 4. Вход в административную панель
+* URL: `http://127.0.0.1:8000/admin/`
+* Логин суперпользователя: `admin`
+* Пароль: `admin12345`
 
 ### 5. Запуск сервера разработки
 ```bash
 python manage.py runserver
 ```
-Приложение будет доступно по адресу: `http://127.0.0.1:8000/`
 
 ---
 
-## 5. Доступные веб-страницы
+## 7. Тестирование и контроль качества кода
 
-* `/` — Главный дашборд со сводной статистикой, закрепленными заметками и актуальными напоминаниями;
-* `/notes/` — Каталог заметок с полнотекстовым поиском, фильтрацией по категориям, сортировкой и пагинацией;
-* `/notes/<id>/` — Страница заметки с просмотром полного содержимого, метаданных и привязанных к ней напоминаний (обратная связь);
-* `/reminders/` — Список задач с фильтрами («Все», «Активные», «Завершенные», «Важные» через `exclude`), индикатором просрочки и пагинацией;
-* `/reminders/by-date/?date=YYYY-MM-DD` — Интерактивный ежедневник на выбранную дату;
-* `/reminders/related/` — Демонстрация выборки связанных моделей через `select_related('note', 'category', 'user')`;
-* `/search/?date=YYYY-MM-DD` — Параметризованный поиск напоминаний по дате исполнения;
-* `/statistics/` — Аналитический центр: сводные агрегаты `Count`, статистика по категориям (`annotate`) и распределение по приоритетам;
-* `/admin/` — Панель администратора Django с удобными фильтрами и поиском.
-
----
-
-## 6. Тестирование и контроль качества кода
-
-### Запуск тестов Django ORM (23 теста)
+### Запуск автоматизированных тестов Django (27 тестов)
 ```bash
 python manage.py test
 ```
-*Все 23 теста успешно выполняются и проверяют корректность всех ORM-запросов, граничные условия и HTTP-ответы страниц.*
+*Все 27 тестов выполняются успешно (OK), проверяя кастомный менеджер, статусы `TextChoices`, вычисляемое поле `GeneratedField`, транслитерацию и доступность страниц по `slug`, контекстный процессор, а также корректность обработки ошибок 404.*
 
 ### Запуск тестов ООП-ядра
 ```bash
@@ -178,4 +203,4 @@ python -m unittest backend/tests_backend.py
 ```bash
 python -m flake8 notes_app
 ```
-*Код соответствует стандартам PEP8 (0 ошибок и предупреждений).*
+*Код полностью соответствует стандартам PEP8 (0 ошибок и 0 предупреждений).*

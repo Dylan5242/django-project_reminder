@@ -33,7 +33,7 @@
             <td><span class="badge badge-{{ r.priority }}">{{ r.priority_label }}</span></td>
             <td>
                 {% if r.note %}
-                    <a href="{% url 'note_detail' r.note.id %}" style="color: #1a1a1a; text-decoration: underline;">{{ r.note.title }}</a>
+                    <a href="{{ r.note.get_absolute_url }}" style="color: #1a1a1a; text-decoration: underline;">{{ r.note.title }}</a>
                 {% else %}
                     <span style="color: #999;">Нет связанной заметки</span>
                 {% endif %}

@@ -211,3 +211,40 @@ class ReminderORMTestCase(TestCase):
         """Проверка 404 для несуществующей заметки."""
         response = self.client.get("/notes/99999/")
         self.assertEqual(response.status_code, 404)
+
+    # 9. Проверка возможностей ПР10
+    def test_reminder_custom_queryset_and_manager(self):
+        """Проверка методов пользовательского QuerySet и менеджера Reminder."""
+        self.assertEqual(Reminder.objects.active().count(), 3)
+        self.assertEqual(Reminder.objects.completed().count(), 1)
+        self.assertEqual(Reminder.objects.for_date(date(2026, 11, 20)).count(), 2)
+        self.assertEqual(Reminder.objects.high_priority().count(), 2)
+
+    def test_generated_field_is_critical(self):
+        """Проверка работы вычисляемого поля GeneratedField на уровне БД."""
+        self.rem3.refresh_from_db()
+        self.rem1.refresh_from_db()
+        self.assertTrue(self.rem3.is_critical)
+        self.assertFalse(self.rem1.is_critical)
+
+    def test_note_slug_and_get_absolute_url(self):
+        """Проверка генерации slug, get_absolute_url и маршрутизации по slug."""
+        self.assertTrue(self.note1.slug.startswith("django-orm-i-migratsii"))
+        expected_url = f"/notes/{self.note1.slug}/"
+        self.assertEqual(self.note1.get_absolute_url(), expected_url)
+
+        # Доступ по slug
+        response = self.client.get(expected_url)
+        self.assertEqual(response.status_code, 200)
+
+        # 404 при неверном slug
+        response_404 = self.client.get("/notes/unknown-slug-123/")
+        self.assertEqual(response_404.status_code, 404)
+
+    def test_context_processor(self):
+        """Проверка пользовательского контекстного процессора."""
+        response = self.client.get("/notes/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["site_name"], "Reminder")
+        self.assertEqual(response.context["global_notes_count"], 2)
+        self.assertEqual(response.context["global_active_reminders_count"], 3)

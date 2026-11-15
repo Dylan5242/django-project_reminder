@@ -37,7 +37,7 @@
     <div class="card {% if note.is_pinned %}card-pinned{% endif %}">
         <div style="display: flex; justify-content: space-between; align-items: flex-start;">
             <h3 class="card-title">
-                <a href="{% url 'note_detail' note.id %}">{{ note.title }}</a>
+                <a href="{{ note.get_absolute_url }}">{{ note.title }}</a>
             </h3>
             {% if note.is_pinned %}
                 <span class="badge" style="background: #1a1a1a; color: #fff; border-color: #1a1a1a;">Закреплено</span>
@@ -59,7 +59,7 @@
                     <span class="badge">#{{ tag }}</span>
                 {% endfor %}
             </div>
-            <a href="{% url 'note_detail' note.id %}" class="btn btn-outline btn-sm">Открыть заметку</a>
+            <a href="{{ note.get_absolute_url }}" class="btn btn-outline btn-sm">Открыть заметку</a>
         </div>
     </div>
 {% empty %}

@@ -197,11 +197,11 @@
 <body>
     <div class="container">
         <header>
-            <h1 class="header-title"><a href="{% url 'home' %}">Reminder</a></h1>
+            <h1 class="header-title"><a href="{% url 'home' %}">{{ site_name|default:"Reminder" }}</a></h1>
             <p class="header-subtitle">Система управления заметками и напоминаниями</p>
             <nav>
-                <a href="{% url 'notes_list' %}" class="btn {% if request.resolver_match.url_name == 'notes_list' %}btn-primary{% else %}btn-outline{% endif %}">Заметки</a>
-                <a href="{% url 'reminders_list' %}" class="btn {% if request.resolver_match.url_name == 'reminders_list' %}btn-primary{% else %}btn-outline{% endif %}">Напоминания</a>
+                <a href="{% url 'notes_list' %}" class="btn {% if request.resolver_match.url_name == 'notes_list' %}btn-primary{% else %}btn-outline{% endif %}">Заметки ({{ global_notes_count|default:0 }})</a>
+                <a href="{% url 'reminders_list' %}" class="btn {% if request.resolver_match.url_name == 'reminders_list' %}btn-primary{% else %}btn-outline{% endif %}">Напоминания ({{ global_active_reminders_count|default:0 }})</a>
                 <a href="{% url 'by_date' %}" class="btn {% if request.resolver_match.url_name == 'by_date' %}btn-primary{% else %}btn-outline{% endif %}">Проверка на дату</a>
                 <a href="{% url 'reminders_with_notes' %}" class="btn {% if request.resolver_match.url_name == 'reminders_with_notes' %}btn-primary{% else %}btn-outline{% endif %}">Связанные данные</a>
                 <a href="{% url 'reminder_search' %}" class="btn {% if request.resolver_match.url_name == 'reminder_search' %}btn-primary{% else %}btn-outline{% endif %}">Поиск по дате</a>
