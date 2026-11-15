@@ -1,28 +1,87 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>Список заметок</title>
-</head>
-<body style="font-family: sans-serif; max-width: 900px; margin: 40px auto;">
-    <nav style="margin-bottom: 25px;">
-        <a href="{% url 'notes_list' %}">Заметки</a> |
-        <a href="{% url 'reminders_list' %}">Напоминания</a> |
-        <a href="{% url 'statistics' %}">Статистика</a>
-    </nav>
-    <h1>Список заметок</h1>
+{% extends "base.html" %}
 
-    {% for note in notes %}
-        <div style="border: 1px solid #ccc; padding: 15px; margin-bottom: 15px; border-radius: 8px;">
-            <h3>
+{% block title %}Заметки — Reminder{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20px;">
+    <h2 style="margin: 0; font-size: 22px; font-weight: 600;">Список заметок</h2>
+    <span style="font-size: 13px; color: #666;">Всего записей: {{ total_count }}</span>
+</div>
+
+<!-- Панель поиска и фильтрации -->
+<form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; padding: 14px; background: #fafafa; border: 1px solid #e5e5e5; border-radius: 4px;">
+    <input type="text" name="q" placeholder="Поиск по заголовку, тексту, тегам..." value="{{ search_query }}" style="flex: 1; min-width: 220px;">
+    
+    <select name="category">
+        <option value="">Все категории</option>
+        {% for cat in categories %}
+            <option value="{{ cat.id }}" {% if selected_category == cat.id %}selected{% endif %}>{{ cat.name }}</option>
+        {% endfor %}
+    </select>
+
+    <select name="sort">
+        <option value="pinned" {% if selected_sort == 'pinned' %}selected{% endif %}>Сначала закрепленные</option>
+        <option value="date" {% if selected_sort == 'date' %}selected{% endif %}>Сначала новые</option>
+        <option value="title" {% if selected_sort == 'title' %}selected{% endif %}>По названию (А-Я)</option>
+        <option value="-title" {% if selected_sort == '-title' %}selected{% endif %}>По названию (Я-А)</option>
+    </select>
+
+    <button type="submit" class="btn">Применить</button>
+    {% if search_query or selected_category or selected_sort %}
+        <a href="{% url 'notes_list' %}" class="btn btn-outline">Сбросить</a>
+    {% endif %}
+</form>
+
+<!-- Список заметок -->
+{% for note in notes %}
+    <div class="card {% if note.is_pinned %}card-pinned{% endif %}">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <h3 class="card-title">
                 <a href="{% url 'note_detail' note.id %}">{{ note.title }}</a>
-                {% if note.is_pinned %} {% endif %}
             </h3>
-            <p>{{ note.preview }}</p>
-            <small style="color: gray;">Теги: {{ note.tags|join:", " }}</small>
+            {% if note.is_pinned %}
+                <span class="badge" style="background: #1a1a1a; color: #fff; border-color: #1a1a1a;">Закреплено</span>
+            {% endif %}
         </div>
-    {% empty %}
-        <p>Заметок пока нет.</p>
-    {% endfor %}
-</body>
-</html>
+
+        <div class="meta-line">
+            {% if note.category %}
+                <strong>Категория:</strong> {{ note.category.name }} &nbsp;|&nbsp;
+            {% endif %}
+            <strong>Обновлено:</strong> {{ note.updated_at|date:"d.m.Y H:i" }}
+        </div>
+
+        <p style="margin: 8px 0 12px 0; color: #333;">{{ note.preview }}</p>
+
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                {% for tag in note.tags_list %}
+                    <span class="badge">#{{ tag }}</span>
+                {% endfor %}
+            </div>
+            <a href="{% url 'note_detail' note.id %}" class="btn btn-outline btn-sm">Открыть заметку</a>
+        </div>
+    </div>
+{% empty %}
+    <div class="card" style="text-align: center; color: #666; padding: 40px;">
+        Заметок по заданным критериям не найдено.
+    </div>
+{% endfor %}
+
+<!-- Постраничная навигация (Paginator) -->
+{% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+            <a href="?page=1{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">В начало</a>
+            <a href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">Назад</a>
+        {% endif %}
+
+        <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+
+        {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">Вперед</a>
+            <a href="?page={{ page_obj.paginator.num_pages }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">В конец</a>
+        {% endif %}
+    </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Reminder{% endblock %}</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #ffffff;
+            color: #1a1a1a;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 15px;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            padding: 30px 20px 60px 20px;
+        }
+        header {
+            border-bottom: 2px solid #1a1a1a;
+            padding-bottom: 16px;
+            margin-bottom: 24px;
+        }
+        .header-title {
+            font-size: 26px;
+            font-weight: 700;
+            margin: 0 0 4px 0;
+            letter-spacing: -0.5px;
+        }
+        .header-title a {
+            color: #1a1a1a;
+            text-decoration: none;
+        }
+        .header-subtitle {
+            margin: 0;
+            color: #666666;
+            font-size: 14px;
+        }
+        nav {
+            margin-top: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .btn {
+            display: inline-block;
+            padding: 7px 15px;
+            background-color: #1a1a1a;
+            color: #ffffff;
+            border: 1px solid #1a1a1a;
+            border-radius: 4px;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .btn:hover {
+            background-color: #333333;
+            border-color: #333333;
+            color: #ffffff;
+        }
+        .btn-outline {
+            background-color: #ffffff;
+            color: #1a1a1a;
+            border: 1px solid #cccccc;
+        }
+        .btn-outline:hover {
+            background-color: #f5f5f5;
+            border-color: #999999;
+            color: #1a1a1a;
+        }
+        .btn-sm {
+            padding: 4px 10px;
+            font-size: 12px;
+        }
+        .card {
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            padding: 18px;
+            margin-bottom: 16px;
+            background-color: #ffffff;
+        }
+        .card-pinned {
+            border-left: 4px solid #1a1a1a;
+        }
+        .card-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin: 0 0 8px 0;
+        }
+        .card-title a {
+            color: #1a1a1a;
+            text-decoration: none;
+        }
+        .card-title a:hover {
+            text-decoration: underline;
+        }
+        .meta-line {
+            font-size: 12px;
+            color: #666666;
+            margin-bottom: 10px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        th, td {
+            border: 1px solid #e0e0e0;
+            padding: 10px 12px;
+            text-align: left;
+        }
+        th {
+            background-color: #f7f7f7;
+            font-weight: 600;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 7px;
+            font-size: 11px;
+            font-weight: 600;
+            border-radius: 3px;
+            border: 1px solid #d0d0d0;
+            background-color: #f5f5f5;
+            color: #333333;
+        }
+        .badge-critical {
+            border-color: #b30000;
+            color: #b30000;
+            background-color: #fff0f0;
+        }
+        .badge-high {
+            border-color: #c05621;
+            color: #c05621;
+            background-color: #fffaf0;
+        }
+        .badge-medium {
+            border-color: #2b6cb0;
+            color: #2b6cb0;
+            background-color: #ebf8ff;
+        }
+        .badge-low {
+            border-color: #718096;
+            color: #718096;
+            background-color: #f7fafc;
+        }
+        .badge-completed {
+            border-color: #276749;
+            color: #276749;
+            background-color: #f0fff4;
+        }
+        .badge-overdue {
+            border-color: #9b2c2c;
+            color: #9b2c2c;
+            background-color: #fff5f5;
+        }
+        .form-group {
+            margin-bottom: 14px;
+        }
+        input[type="text"], input[type="date"], select {
+            padding: 7px 10px;
+            border: 1px solid #cccccc;
+            border-radius: 4px;
+            font-size: 14px;
+            background-color: #ffffff;
+            color: #1a1a1a;
+        }
+        input[type="text"]:focus, input[type="date"]:focus, select:focus {
+            outline: none;
+            border-color: #1a1a1a;
+        }
+        .pagination {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 24px 0;
+            font-size: 13px;
+        }
+        footer {
+            margin-top: 40px;
+            padding-top: 16px;
+            border-top: 1px solid #e0e0e0;
+            font-size: 12px;
+            color: #888888;
+        }
+    </style>
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1 class="header-title"><a href="{% url 'home' %}">Reminder</a></h1>
+            <p class="header-subtitle">Система управления заметками и напоминаниями</p>
+            <nav>
+                <a href="{% url 'notes_list' %}" class="btn {% if request.resolver_match.url_name == 'notes_list' %}btn-primary{% else %}btn-outline{% endif %}">Заметки</a>
+                <a href="{% url 'reminders_list' %}" class="btn {% if request.resolver_match.url_name == 'reminders_list' %}btn-primary{% else %}btn-outline{% endif %}">Напоминания</a>
+                <a href="{% url 'by_date' %}" class="btn {% if request.resolver_match.url_name == 'by_date' %}btn-primary{% else %}btn-outline{% endif %}">Проверка на дату</a>
+                <a href="{% url 'reminders_with_notes' %}" class="btn {% if request.resolver_match.url_name == 'reminders_with_notes' %}btn-primary{% else %}btn-outline{% endif %}">Связанные данные</a>
+                <a href="{% url 'reminder_search' %}" class="btn {% if request.resolver_match.url_name == 'reminder_search' %}btn-primary{% else %}btn-outline{% endif %}">Поиск по дате</a>
+                <a href="{% url 'statistics' %}" class="btn {% if request.resolver_match.url_name == 'statistics' %}btn-primary{% else %}btn-outline{% endif %}">Статистика ORM</a>
+            </nav>
+        </header>
+
+        <main>
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer>
+            Проект Reminder. Django ORM, модели, связи и фильтрация данных.
+        </footer>
+    </div>
+</body>
+</html>

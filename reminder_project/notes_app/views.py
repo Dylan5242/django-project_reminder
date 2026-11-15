@@ -1,36 +1,225 @@
-from django.shortcuts import render
-from django.http import Http404, HttpResponse
+"""
+Представления приложения Reminder на базе Django ORM.
+Все запросы к данным переведены на методы QuerySet, фильтрацию, аннотирование и пагинацию.
+"""
+
 from datetime import date, datetime
-from backend.service import default_manager
-from db.database import DB_PATH, get_db, init_db
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render
+
+from .models import Category, Note, Reminder
 
 
-def _ensure_sqlite_database() -> None:
-    """Create the SQL database before a demonstration page queries it."""
-    if not DB_PATH.exists():
-        init_db()
+# ---------------------------------------------------------------------
+# 1. ЗАМЕТКИ (NOTES)
+# ---------------------------------------------------------------------
+
+def notes_list(request):
+    """
+    Список всех заметок с поддержкой:
+    - поиска по нескольким текстовым полям (Q-объекты, icontains)
+    - фильтрации по категории (filter)
+    - безопасной сортировки (order_by)
+    - оптимизации связанных объектов (select_related)
+    - постраничной разбивки (Paginator)
+    """
+    search_query = request.GET.get("q", "").strip()
+    category_id = request.GET.get("category", "").strip()
+    sort_param = request.GET.get("sort", "").strip()
+
+    # 1.1 Базовое получение набора с оптимизацией связей
+    queryset = Note.objects.select_related("category", "user").all()
+
+    # 1.2 Поиск по текстовым полям (заголовок, содержимое, теги)
+    if search_query:
+        queryset = queryset.filter(
+            Q(title__icontains=search_query)
+            | Q(content__icontains=search_query)
+            | Q(tags__icontains=search_query)
+        )
+
+    # 1.3 Фильтрация по связанной категории
+    if category_id.isdigit():
+        queryset = queryset.filter(category_id=int(category_id))
+
+    # 1.4 Сортировка по заранее разрешенному белому списку
+    valid_sorts = {
+        "title": ("title",),
+        "-title": ("-title",),
+        "date": ("-updated_at",),
+        "pinned": ("-is_pinned", "-updated_at"),
+    }
+    order_fields = valid_sorts.get(sort_param, ("-is_pinned", "-updated_at"))
+    queryset = queryset.order_by(*order_fields)
+
+    # 1.5 Постраничный вывод
+    paginator = Paginator(queryset, 4)
+    page_number = request.GET.get("page")
+    page_obj = paginator.get_page(page_number)
+
+    # Категории для фильтра
+    categories = Category.objects.all()
+
+    return render(
+        request,
+        "notes_app/notes_list.html",
+        {
+            "notes": page_obj,
+            "page_obj": page_obj,
+            "categories": categories,
+            "search_query": search_query,
+            "selected_category": int(category_id) if category_id.isdigit() else None,
+            "selected_sort": sort_param,
+            "total_count": queryset.count(),
+        },
+    )
+
+
+def note_detail(request, note_id: int):
+    """
+    Детальный просмотр заметки по числовому ID.
+    Демонстрирует получение объекта через get_object_or_404 и обращение к связанным напоминаниям.
+    """
+    # 2.1 Получение отдельного объекта по первичному ключу с оптимизацией
+    note = get_object_or_404(
+        Note.objects.select_related("category", "user"),
+        id=note_id,
+    )
+
+    # 2.2 Получение связанных напоминаний через обратную связь (related_name='reminders')
+    related_reminders = note.reminders.all().order_by("due_date")
+
+    return render(
+        request,
+        "notes_app/note_detail.html",
+        {
+            "note": note,
+            "related_reminders": related_reminders,
+        },
+    )
+
+
+# ---------------------------------------------------------------------
+# 2. НАПОМИНАНИЯ (REMINDERS)
+# ---------------------------------------------------------------------
+
+def reminders_list(request):
+    """
+    Список напоминаний с поддержкой:
+    - фильтрации по статусу (активные / выполненные / важные через exclude)
+    - фильтрации по категории
+    - сортировки по полям модели и полям связанной модели
+    - select_related для предотвращения проблем N+1
+    - Paginator
+    """
+    status_filter = request.GET.get("status", "all").strip()
+    category_id = request.GET.get("category", "").strip()
+    sort_param = request.GET.get("sort", "").strip()
+
+    # 3.1 Запрос со связанными объектами
+    queryset = Reminder.objects.select_related("note", "category", "user").all()
+
+    # 3.2 Фильтрация по статусу
+    if status_filter == "active":
+        # Фильтрация по одному условию
+        queryset = queryset.filter(is_completed=False)
+    elif status_filter == "completed":
+        queryset = queryset.filter(is_completed=True)
+    elif status_filter == "important":
+        # Исключение записей с низким приоритетом с помощью exclude()
+        queryset = queryset.exclude(priority=Reminder.Priority.LOW).filter(is_completed=False)
+
+    # 3.3 Фильтрация по полю связанной модели
+    if category_id.isdigit():
+        queryset = queryset.filter(category_id=int(category_id))
+
+    # 3.4 Сортировка по белому списку полей
+    valid_sorts = {
+        "date": ("due_date", "due_time"),
+        "-date": ("-due_date", "-due_time"),
+        "priority": ("-priority", "due_date"),
+        "category": ("category__name", "due_date"),
+    }
+    order_fields = valid_sorts.get(sort_param, ("is_completed", "due_date", "due_time"))
+    queryset = queryset.order_by(*order_fields)
+
+    # 3.5 Постраничный вывод
+    paginator = Paginator(queryset, 5)
+    page_number = request.GET.get("page")
+    page_obj = paginator.get_page(page_number)
+
+    categories = Category.objects.all()
+
+    return render(
+        request,
+        "notes_app/reminders_list.html",
+        {
+            "reminders": page_obj,
+            "page_obj": page_obj,
+            "status_filter": status_filter,
+            "categories": categories,
+            "selected_category": int(category_id) if category_id.isdigit() else None,
+            "selected_sort": sort_param,
+        },
+    )
+
+
+def reminders_by_date(request):
+    """
+    Проверка запланированных напоминаний на конкретную дату.
+    Демонстрирует точную фильтрацию по дате через ORM.
+    """
+    raw_date = request.GET.get("date", "").strip()
+    if raw_date:
+        try:
+            target_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            target_date = date.today()
+    else:
+        target_date = date.today()
+
+    # 4.1 Фильтрация по дате
+    reminders = (
+        Reminder.objects.filter(due_date=target_date)
+        .select_related("category", "note")
+        .order_by("due_time")
+    )
+
+    return render(
+        request,
+        "notes_app/reminders_by_date.html",
+        {
+            "target_date": target_date,
+            "reminders": reminders,
+            "count": reminders.count(),
+            "is_free": not reminders.exists(),
+        },
+    )
 
 
 def reminders_with_notes(request):
-    """Display reminders together with their related notes and categories."""
-    _ensure_sqlite_database()
-    with get_db() as conn:
-        reminders = conn.execute(
-            """
-            SELECT r.id, r.title, r.due_date, r.priority, r.is_completed,
-                   n.title AS note_title, c.name AS category_name
-            FROM reminders AS r
-            LEFT JOIN notes AS n ON n.id = r.note_id
-            LEFT JOIN categories AS c ON c.id = r.category_id
-            ORDER BY r.due_date, r.due_time IS NULL, r.due_time;
-            """
-        ).fetchall()
-    return render(request, "notes_app/reminders_with_notes.html", {"reminders": reminders})
+    """
+    Отображение напоминаний вместе со связанными заметками и категориями.
+    Использует select_related() вместо ручного SQL LEFT JOIN.
+    """
+    # 5.1 Работа со связями и сортировка по связанной модели
+    reminders = (
+        Reminder.objects.select_related("note", "category", "user")
+        .order_by("category__name", "due_date", "due_time")
+    )
+    return render(
+        request,
+        "notes_app/reminders_with_notes.html",
+        {"reminders": reminders},
+    )
 
 
 def reminder_search(request):
-    """Filter reminders by the date selected by the user."""
-    _ensure_sqlite_database()
+    """
+    Поиск напоминаний по выбранной дате или строковому запросу.
+    """
     raw_date = request.GET.get("date", "").strip()
     selected_date = None
     error = None
@@ -40,19 +229,14 @@ def reminder_search(request):
         try:
             selected_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
         except ValueError:
-            error = "Введите дату в формате ГГГГ-ММ-ДД."
+            error = "Введите дату в корректном формате (ГГГГ-ММ-ДД)."
         else:
-            with get_db() as conn:
-                reminders = conn.execute(
-                    """
-                    SELECT id, title, description, due_date, due_time, priority,
-                           is_completed
-                    FROM reminders
-                    WHERE due_date = ?
-                    ORDER BY due_time IS NULL, due_time;
-                    """,
-                    (selected_date.isoformat(),),
-                ).fetchall()
+            # 6.1 Фильтрация по дате через ORM
+            reminders = (
+                Reminder.objects.filter(due_date=selected_date)
+                .select_related("category", "note")
+                .order_by("due_time")
+            )
 
     return render(
         request,
@@ -67,156 +251,87 @@ def reminder_search(request):
     )
 
 
+# ---------------------------------------------------------------------
+# 3. СТАТИСТИКА И АГРЕГАЦИЯ (AGGREGATE & ANNOTATE)
+# ---------------------------------------------------------------------
+
 def statistics(request):
-    """Display aggregate counts and grouped reminder statistics."""
-    _ensure_sqlite_database()
-    with get_db() as conn:
-        counts = conn.execute(
-            """
-            SELECT
-                (SELECT COUNT(*) FROM notes) AS total_notes,
-                (SELECT COUNT(*) FROM reminders) AS total_reminders,
-                (SELECT COUNT(*) FROM reminders WHERE is_completed = 1)
-                    AS completed_reminders,
-                (SELECT COUNT(*) FROM categories) AS total_categories;
-            """
-        ).fetchone()
-        priority_stats = conn.execute(
-            """
-            SELECT priority, COUNT(*) AS reminders_count
-            FROM reminders
-            GROUP BY priority
-            ORDER BY reminders_count DESC, priority;
-            """
-        ).fetchall()
-        category_stats = conn.execute(
-            """
-            SELECT c.name, COUNT(n.id) AS notes_count
-            FROM categories AS c
-            LEFT JOIN notes AS n ON n.category_id = c.id
-            GROUP BY c.id, c.name
-            ORDER BY notes_count DESC, c.name;
-            """
-        ).fetchall()
+    """
+    Сводная аналитика проекта средствами Django ORM:
+    - aggregate() для общих показателей (всего, выполнено, активно)
+    - annotate() для подсчета связанных объектов по категориям
+    - values() + annotate() для группировки напоминаний по приоритетам
+    """
+    # 7.1 Сводные показатели через aggregate()
+    counts = Reminder.objects.aggregate(
+        total_reminders=Count("id"),
+        completed_reminders=Count("id", filter=Q(is_completed=True)),
+        active_reminders=Count("id", filter=Q(is_completed=False)),
+        critical_reminders=Count("id", filter=Q(priority=Reminder.Priority.CRITICAL)),
+    )
+
+    note_counts = Note.objects.aggregate(
+        total_notes=Count("id"),
+        pinned_notes=Count("id", filter=Q(is_pinned=True)),
+    )
+
+    counts["total_notes"] = note_counts["total_notes"]
+    counts["pinned_notes"] = note_counts["pinned_notes"]
+    counts["total_categories"] = Category.objects.count()
+
+    # 7.2 Аннотирование категорий количеством заметок и напоминаний
+    category_stats = (
+        Category.objects.annotate(
+            notes_count=Count("notes", distinct=True),
+            reminders_count=Count("reminders", distinct=True),
+        )
+        .order_by("-notes_count", "name")
+    )
+
+    # 7.3 Группировка напоминаний по приоритетам через values() + annotate()
+    priority_stats = (
+        Reminder.objects.values("priority")
+        .annotate(reminders_count=Count("id"))
+        .order_by("-reminders_count")
+    )
+
     return render(
         request,
         "notes_app/statistics.html",
         {
             "counts": counts,
-            "priority_stats": priority_stats,
             "category_stats": category_stats,
-        },
-    )
-
-
-# 1. Список всех заметок
-def notes_list(request):
-    notes = default_manager.notes.list_notes()
-    return render(request, "notes_app/notes_list.html", {"notes": notes})
-
-
-# 2. Детальный просмотр заметки по числовому ID (<int:note_id>)
-def note_detail(request, note_id: int):
-    # Получение объекта по ID
-    note = default_manager.notes.get_note_by_id(note_id)
-    
-    if note is None:
-        raise Http404(f"Заметка с идентификатором {note_id} не найдена.")
-
-    return render(request, "notes_app/note_detail.html", {"note": note})
-
-
-# 3. Список всех напоминаний
-def reminders_list(request):
-    status = request.GET.get("status", "all")
-    reminders = default_manager.reminders.list_reminders(status=status)
-    return render(request, "notes_app/reminders_list.html", {"reminders": reminders})
-
-
-# 4. Проверка дел на конкретную дату (сценарий из руководства)
-def reminders_by_date(request):
-    raw_date = request.GET.get("date")
-    target_date = (
-        datetime.strptime(raw_date, "%Y-%m-%d").date() if raw_date else date.today()
-    )
-
-    reminders = default_manager.reminders.get_reminders_on_date(target_date)
-
-    return render(
-        request,
-        "notes_app/reminders_by_date.html",
-        {
-            "target_date": target_date,
-            "reminders": reminders,
-            "count": len(reminders),
-            "is_free": len(reminders) == 0,
+            "priority_stats": priority_stats,
         },
     )
 
 
 # ---------------------------------------------------------------------
-# ДЕМОНСТРАЦИОННЫЕ ПРЕДСТАВЛЕНИЯ (по методичке: room_id / booking_id)
+# 4. СОХРАНЕНИЕ СОВМЕСТИМОСТИ (ДЕМО-МАРШРУТЫ И 404)
 # ---------------------------------------------------------------------
-
-# Имитация базы комнат (для буквального соответствия вопросу преподавателя)
-MOCK_ROOMS = {
-    101: {"id": 101, "name": "Стандартный одноместный", "price": 2500},
-    102: {"id": 102, "name": "Улучшенный двухместный", "price": 4200},
-    201: {"id": 201, "name": "Люкс с панорамным видом", "price": 7500},
-}
-
-# Имитация базы бронирований
-MOCK_BOOKINGS = {
-    1: {"id": 1, "room_id": 101, "guest": "Иван Иванов", "nights": 3},
-    2: {"id": 2, "room_id": 201, "guest": "Анна Смирнова", "nights": 5},
-}
-
 
 def room_detail(request, room_id: int):
-    """
-    Демонстрационное представление получения комнаты по идентификатору (<int:room_id>).
-    """
-    room = MOCK_ROOMS.get(room_id)
-    if room is None:
-        raise Http404(f"Комната с номером/ID {room_id} не найдена.")
-    
-    html = f"""
-    <div style='font-family: sans-serif; max-width: 600px; margin: 50px auto;'>
-        <a href='/notes/'>&larr; Вернуться к проекту</a>
-        <h1>Комната #{room['id']}: {room['name']}</h1>
-        <p><strong>Стоимость:</strong> {room['price']} руб./ночь</p>
-        <p style='color: green;'>Объект успешно найден по ID!</p>
-    </div>
-    """
-    return HttpResponse(html)
+    """Демонстрационный маршрут из методички."""
+    return HttpResponse(
+        f"<div style='font-family: sans-serif; max-width:600px; margin:40px auto;'>"
+        f"<a href='/notes/'>&larr; Вернуться к списку заметок</a>"
+        f"<h2>Демонстрация параметра ID #{room_id}</h2>"
+        f"<p>Запрос успешно обработан Django.</p></div>"
+    )
 
 
 def booking_detail(request, booking_id: int):
-    """
-    Демонстрационное представление получения бронирования по идентификатору (<int:booking_id>).
-    """
-    booking = MOCK_BOOKINGS.get(booking_id)
-    if booking is None:
-        raise Http404(f"Бронирование #{booking_id} не найдено.")
-    
-    html = f"""
-    <div style='font-family: sans-serif; max-width: 600px; margin: 50px auto;'>
-        <a href='/notes/'>&larr; Вернуться к проекту</a>
-        <h1>Бронирование #{booking['id']}</h1>
-        <p><strong>Гость:</strong> {booking['guest']}</p>
-        <p><strong>Комната:</strong> #{booking['room_id']}</p>
-        <p><strong>Количество ночей:</strong> {booking['nights']}</p>
-        <p style='color: green;'>Бронирование успешно найдено!</p>
-    </div>
-    """
-    return HttpResponse(html)
+    """Демонстрационный маршрут из методички."""
+    return HttpResponse(
+        f"<div style='font-family: sans-serif; max-width:600px; margin:40px auto;'>"
+        f"<a href='/notes/'>&larr; Вернуться к списку заметок</a>"
+        f"<h2>Демонстрация бронирования #{booking_id}</h2>"
+        f"<p>Запрос успешно обработан Django.</p></div>"
+    )
 
 
-# Кастомный обработчик 404 ошибки
 def custom_page_not_found(request, exception=None):
-    """
-    404 (DEBUG=False).
-    """
+    """Кастомная страница 404 ошибки."""
     return render(
         request,
         "404.html",

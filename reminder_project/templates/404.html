@@ -1,35 +1,23 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>404 — Страница не найдена</title>
-</head>
-<body style="font-family: sans-serif; max-width: 700px; margin: 80px auto; text-align: center; color: #333;">
-    <h1 style="font-size: 72px; margin-bottom: 0; color: #dc3545;">404</h1>
-    <h2 style="margin-top: 10px; color: #555;">Страница или объект не найдены</h2>
+{% extends "base.html" %}
+
+{% block title %}404 — Страница не найдена — Reminder{% endblock %}
+
+{% block content %}
+<div class="card" style="text-align: center; padding: 60px 20px;">
+    <h2 style="font-size: 64px; margin: 0; font-weight: 700; color: #b30000; letter-spacing: -1px;">404</h2>
+    <h3 style="margin: 10px 0 16px 0; font-size: 20px;">Страница или объект не найдены</h3>
     
-    <p style="font-size: 1.1em; color: #666; margin: 25px 0;">
+    <p style="color: #666; max-width: 500px; margin: 0 auto 24px auto;">
         {% if exception %}
             {{ exception }}
         {% else %}
-            Запрашиваемый ресурс не существует или был удален.
+            Запрашиваемый ресурс не существует либо был перемещён.
         {% endif %}
     </p>
 
-    <div style="margin-top: 30px;">
-        <a href="/notes/" style="display: inline-block; padding: 10px 20px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; margin: 5px;">
-            Список заметок
-        </a>
-        <a href="/reminders/" style="display: inline-block; padding: 10px 20px; background: #6c757d; color: white; text-decoration: none; border-radius: 5px; margin: 5px;">
-            Список напоминаний
-        </a>
-        <a href="/reminders/by-date/" style="display: inline-block; padding: 10px 20px; background: #28a745; color: white; text-decoration: none; border-radius: 5px; margin: 5px;">
-            Проверка по дате
-        </a>
+    <div>
+        <a href="{% url 'notes_list' %}" class="btn">Список заметок</a>
+        <a href="{% url 'reminders_list' %}" class="btn btn-outline" style="margin-left: 8px;">Список напоминаний</a>
     </div>
-
-    <div style="margin-top: 50px; font-size: 0.85em; color: #999; border-top: 1px solid #eee; padding-top: 20px;">
-        <p>Для демонстрации: данный ответ 404 возвращён обработчиком Django.</p>
-    </div>
-</body>
-</html>
+</div>
+{% endblock %}

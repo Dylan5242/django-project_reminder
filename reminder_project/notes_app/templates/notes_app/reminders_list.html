@@ -1,61 +1,130 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>Все напоминания</title>
-</head>
-<body style="font-family: sans-serif; max-width: 900px; margin: 40px auto;">
-    <nav style="margin-bottom: 25px;">
-        <a href="{% url 'notes_list' %}">Заметки</a> |
-        <a href="{% url 'reminders_list' %}">Напоминания</a> |
-        <a href="{% url 'reminders_with_notes' %}">Связанные данные</a> |
-        <a href="{% url 'statistics' %}">Статистика</a>
-    </nav>
+{% extends "base.html" %}
 
-    <h1>Все напоминания</h1>
-    <p>
-        Фильтр:
-        <a href="{% url 'reminders_list' %}">все</a> |
-        <a href="{% url 'reminders_list' %}?status=active">активные</a> |
-        <a href="{% url 'reminders_list' %}?status=completed">выполненные</a>
-    </p>
-    <form method="get" action="{% url 'reminder_search' %}" style="margin: 20px 0;">
-        <label for="reminder-date">Найти по дате:</label>
-        <input id="reminder-date" type="date" name="date" required>
-        <button type="submit">Найти</button>
-    </form>
+{% block title %}Напоминания — Reminder{% endblock %}
 
-    <table border="1" cellpadding="10" style="border-collapse: collapse; width: 100%;">
-        <thead>
-            <tr style="background: #eee;">
-                <th>ID</th>
-                <th>Задача</th>
-                <th>Срок (дедлайн)</th>
-                <th>Приоритет</th>
-                <th>Статус</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for r in reminders %}
-            <tr>
-                <td>#{{ r.id }}</td>
-                <td><strong>{{ r.title }}</strong><br><small>{{ r.description }}</small></td>
-                <td>{{ r.due_date }}{% if r.due_time %} в {{ r.due_time }}{% endif %}</td>
-                <td>{{ r.priority.label }}</td>
-                <td>
-                    {% if r.is_completed %}
-                        <span style="color: green;">Выполнено</span>
-                    {% elif r.is_overdue %}
-                        <span style="color: red; font-weight: bold;">Просрочено</span>
-                    {% else %}
-                        Активно
-                    {% endif %}
-                </td>
-            </tr>
-            {% empty %}
-            <tr><td colspan="5">Напоминаний по выбранному фильтру нет.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-</body>
-</html>
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px;">
+    <h2 style="margin: 0; font-size: 22px; font-weight: 600;">Список напоминаний</h2>
+    <div>
+        <a href="{% url 'by_date' %}" class="btn btn-outline btn-sm">Проверить на дату</a>
+        <a href="{% url 'reminders_with_notes' %}" class="btn btn-outline btn-sm">Связи с заметками</a>
+    </div>
+</div>
+
+<!-- Фильтры по статусу -->
+<div style="margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px;">
+    <span style="font-weight: 500; font-size: 13px; margin-right: 4px; align-self: center;">Статус:</span>
+    <a href="{% url 'reminders_list' %}?status=all{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-sm {% if status_filter == 'all' or not status_filter %}btn-primary{% else %}btn-outline{% endif %}">Все</a>
+    <a href="{% url 'reminders_list' %}?status=active{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-sm {% if status_filter == 'active' %}btn-primary{% else %}btn-outline{% endif %}">Активные</a>
+    <a href="{% url 'reminders_list' %}?status=completed{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-sm {% if status_filter == 'completed' %}btn-primary{% else %}btn-outline{% endif %}">Выполненные</a>
+    <a href="{% url 'reminders_list' %}?status=important{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-sm {% if status_filter == 'important' %}btn-primary{% else %}btn-outline{% endif %}">Важные (без низких)</a>
+</div>
+
+<!-- Панель выбора категории и сортировки -->
+<form method="get" style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; padding: 12px; background: #fafafa; border: 1px solid #e5e5e5; border-radius: 4px;">
+    <input type="hidden" name="status" value="{{ status_filter }}">
+
+    <select name="category">
+        <option value="">Все категории</option>
+        {% for cat in categories %}
+            <option value="{{ cat.id }}" {% if selected_category == cat.id %}selected{% endif %}>{{ cat.name }}</option>
+        {% endfor %}
+    </select>
+
+    <select name="sort">
+        <option value="">По умолчанию (срок)</option>
+        <option value="date" {% if selected_sort == 'date' %}selected{% endif %}>По сроку (сначала ближайшие)</option>
+        <option value="-date" {% if selected_sort == '-date' %}selected{% endif %}>По сроку (сначала дальние)</option>
+        <option value="priority" {% if selected_sort == 'priority' %}selected{% endif %}>По приоритету</option>
+        <option value="category" {% if selected_sort == 'category' %}selected{% endif %}>По категории</option>
+    </select>
+
+    <button type="submit" class="btn btn-sm">Применить</button>
+    {% if selected_category or selected_sort or status_filter != 'all' %}
+        <a href="{% url 'reminders_list' %}" class="btn btn-outline btn-sm">Сбросить</a>
+    {% endif %}
+</form>
+
+<!-- Таблица напоминаний -->
+<table>
+    <thead>
+        <tr>
+            <th style="width: 50px;">ID</th>
+            <th>Задача</th>
+            <th>Категория</th>
+            <th>Связанная заметка</th>
+            <th>Срок</th>
+            <th>Приоритет</th>
+            <th>Статус</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in reminders %}
+        <tr>
+            <td>#{{ r.id }}</td>
+            <td>
+                <strong>{{ r.title }}</strong>
+                {% if r.description %}
+                    <br><small style="color: #666;">{{ r.description }}</small>
+                {% endif %}
+            </td>
+            <td>
+                {% if r.category %}
+                    <span class="badge">{{ r.category.name }}</span>
+                {% else %}
+                    <span style="color: #999;">—</span>
+                {% endif %}
+            </td>
+            <td>
+                {% if r.note %}
+                    <a href="{% url 'note_detail' r.note.id %}" style="color: #1a1a1a; text-decoration: underline;">{{ r.note.title }}</a>
+                {% else %}
+                    <span style="color: #999;">—</span>
+                {% endif %}
+            </td>
+            <td>
+                {{ r.due_date|date:"d.m.Y" }}
+                {% if r.due_time %}
+                    <br><small style="color: #666;">{{ r.due_time|time:"H:i" }}</small>
+                {% endif %}
+            </td>
+            <td>
+                <span class="badge badge-{{ r.priority }}">{{ r.priority_label }}</span>
+            </td>
+            <td>
+                {% if r.is_completed %}
+                    <span class="badge badge-completed">Выполнено</span>
+                {% elif r.is_overdue %}
+                    <span class="badge badge-overdue">Просрочено</span>
+                {% else %}
+                    <span class="badge">Активно</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="7" style="text-align: center; color: #666; padding: 30px;">
+                Напоминаний по выбранным фильтрам не найдено.
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<!-- Постраничная навигация (Paginator) -->
+{% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+            <a href="?page=1{% if status_filter %}&status={{ status_filter }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">В начало</a>
+            <a href="?page={{ page_obj.previous_page_number }}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">Назад</a>
+        {% endif %}
+
+        <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+
+        {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">Вперед</a>
+            <a href="?page={{ page_obj.paginator.num_pages }}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">В конец</a>
+        {% endif %}
+    </div>
+{% endif %}
+{% endblock %}

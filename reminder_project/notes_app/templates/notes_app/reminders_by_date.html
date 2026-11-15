@@ -1,37 +1,57 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>Проверка на дату</title>
-</head>
-<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto;">
-    <p><a href="/reminders/">&larr; Назад ко всем напоминаниям</a></p>
+{% extends "base.html" %}
 
-    <h1>Проверка расписания на дату</h1>
+{% block title %}Проверка на дату — Reminder{% endblock %}
 
-    <!-- Форма выбора даты -->
-    <form method="get" style="margin-bottom: 25px;">
-        <label>Выберите дату: </label>
-        <input type="date" name="date" value="{{ target_date|date:'Y-m-d' }}" required>
-        <button type="submit">Проверить</button>
-    </form>
+{% block content %}
+<p style="margin-bottom: 20px;">
+    <a href="{% url 'reminders_list' %}" class="btn btn-outline btn-sm">&larr; Ко всем напоминаниям</a>
+</p>
 
-    <hr>
+<h2 style="font-size: 22px; font-weight: 600; margin-bottom: 16px;">Проверка расписания на дату</h2>
 
-    <h3>Результаты на {{ target_date }}:</h3>
+<form method="get" style="display: flex; gap: 10px; align-items: center; margin-bottom: 24px; padding: 14px; background: #fafafa; border: 1px solid #e5e5e5; border-radius: 4px;">
+    <label for="id-date" style="font-weight: 500;">Выберите дату:</label>
+    <input id="id-date" type="date" name="date" value="{{ target_date|date:'Y-m-d' }}" required>
+    <button type="submit" class="btn btn-sm">Проверить</button>
+</form>
+
+<div class="card" style="padding: 20px;">
+    <h3 style="font-size: 18px; margin-top: 0; margin-bottom: 12px;">Результаты на {{ target_date|date:"d.m.Y" }}</h3>
 
     {% if is_free %}
-        <p style="color: green; font-size: 1.2em;">На этот день дел нет (день свободен)!</p>
+        <div style="padding: 16px; border: 1px solid #276749; background: #f0fff4; color: #276749; border-radius: 4px;">
+            На выбранную дату задачи отсутствуют (день свободен).
+        </div>
     {% else %}
-        <p style="color: #b22222;">Запланировано задач: {{ count }}</p>
-        <ul>
-            {% for r in reminders %}
-                <li>
-                    <strong>{{ r.title }}</strong> 
-                    (Время: {{ r.due_time|default:"весь день" }}, Приоритет: {{ r.priority.label }})
-                </li>
-            {% endfor %}
-        </ul>
+        <p style="margin-bottom: 14px; color: #444;">Запланировано задач: <strong>{{ count }}</strong></p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Время</th>
+                    <th>Название напоминания</th>
+                    <th>Категория</th>
+                    <th>Приоритет</th>
+                    <th>Статус</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in reminders %}
+                <tr>
+                    <td>{{ r.due_time|time:"H:i"|default:"Весь день" }}</td>
+                    <td><strong>{{ r.title }}</strong></td>
+                    <td>{{ r.category.name|default:"Без категории" }}</td>
+                    <td><span class="badge badge-{{ r.priority }}">{{ r.priority_label }}</span></td>
+                    <td>
+                        {% if r.is_completed %}
+                            <span class="badge badge-completed">Выполнено</span>
+                        {% else %}
+                            <span class="badge">Активно</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     {% endif %}
-</body>
-</html>
+</div>
+{% endblock %}

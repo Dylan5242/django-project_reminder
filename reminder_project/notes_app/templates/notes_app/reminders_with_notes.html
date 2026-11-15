@@ -1,25 +1,52 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head><meta charset="UTF-8"><title>Напоминания и заметки</title></head>
-<body style="font-family: sans-serif; max-width: 1000px; margin: 40px auto;">
-    <p><a href="{% url 'notes_list' %}">Заметки</a> |
-        <a href="{% url 'reminders_list' %}">Все напоминания</a> |
-        <a href="{% url 'reminder_search' %}">Поиск</a> |
-        <a href="{% url 'statistics' %}">Статистика</a></p>
-    <h1>Напоминания и связанные заметки</h1>
-    {% if reminders %}
-    <table border="1" cellpadding="8" style="border-collapse: collapse; width: 100%;">
-        <tr><th>Напоминание</th><th>Дата</th><th>Приоритет</th><th>Связанная заметка</th><th>Категория</th></tr>
-        {% for reminder in reminders %}
+{% extends "base.html" %}
+
+{% block title %}Связанные данные — Reminder{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20px;">
+    <h2 style="margin: 0; font-size: 22px; font-weight: 600;">Напоминания и связанные данные (ORM select_related)</h2>
+    <a href="{% url 'reminders_list' %}" class="btn btn-outline btn-sm">&larr; К списку напоминаний</a>
+</div>
+
+<p style="color: #666; font-size: 14px; margin-bottom: 20px;">
+    Данная страница демонстрирует получение связанных данных через Django ORM с оптимизацией запросов 
+    <code>select_related('note', 'category', 'user')</code> без использования ручных SQL-запросов и JOIN.
+</p>
+
+{% if reminders %}
+<table>
+    <thead>
         <tr>
-            <td>{{ reminder.title }}</td>
-            <td>{{ reminder.due_date }}</td>
-            <td>{{ reminder.priority }}</td>
-            <td>{{ reminder.note_title|default:"Нет связанной заметки" }}</td>
-            <td>{{ reminder.category_name|default:"Без категории" }}</td>
+            <th>Напоминание</th>
+            <th>Срок</th>
+            <th>Приоритет</th>
+            <th>Связанная заметка</th>
+            <th>Категория</th>
+            <th>Пользователь</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for r in reminders %}
+        <tr>
+            <td><strong>{{ r.title }}</strong></td>
+            <td>{{ r.due_date|date:"d.m.Y" }}</td>
+            <td><span class="badge badge-{{ r.priority }}">{{ r.priority_label }}</span></td>
+            <td>
+                {% if r.note %}
+                    <a href="{% url 'note_detail' r.note.id %}" style="color: #1a1a1a; text-decoration: underline;">{{ r.note.title }}</a>
+                {% else %}
+                    <span style="color: #999;">Нет связанной заметки</span>
+                {% endif %}
+            </td>
+            <td>{{ r.category.name|default:"Без категории" }}</td>
+            <td>{{ r.user.username|default:"—" }}</td>
         </tr>
         {% endfor %}
-    </table>
-    {% else %}<p>Связанных данных пока нет.</p>{% endif %}
-</body>
-</html>
+    </tbody>
+</table>
+{% else %}
+<div class="card" style="text-align: center; color: #666; padding: 40px;">
+    Напоминаний в базе данных пока нет.
+</div>
+{% endif %}
+{% endblock %}

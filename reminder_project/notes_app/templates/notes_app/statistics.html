@@ -1,23 +1,88 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head><meta charset="UTF-8"><title>Статистика</title></head>
-<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto;">
-    <p><a href="{% url 'notes_list' %}">Заметки</a> |
-        <a href="{% url 'reminders_list' %}">Напоминания</a> |
-        <a href="{% url 'reminders_with_notes' %}">Связанные данные</a> |
-        <a href="{% url 'statistics' %}">Статистика</a></p>
-    <h1>Статистика проекта</h1>
-    <ul>
-        <li>Заметок: {{ counts.total_notes }}</li>
-        <li>Напоминаний: {{ counts.total_reminders }}</li>
-        <li>Выполненных напоминаний: {{ counts.completed_reminders }}</li>
-        <li>Категорий: {{ counts.total_categories }}</li>
-    </ul>
-    <h2>Напоминания по приоритетам</h2>
-    {% for item in priority_stats %}<p>{{ item.priority }}: {{ item.reminders_count }}</p>
-    {% empty %}<p>Данных нет.</p>{% endfor %}
-    <h2>Заметки по категориям</h2>
-    {% for item in category_stats %}<p>{{ item.name }}: {{ item.notes_count }}</p>
-    {% empty %}<p>Данных нет.</p>{% endfor %}
-</body>
-</html>
+{% extends "base.html" %}
+
+{% block title %}Статистика ORM — Reminder{% endblock %}
+
+{% block content %}
+<h2 style="font-size: 22px; font-weight: 600; margin-bottom: 20px;">Статистика и аналитика проекта (Django ORM)</h2>
+
+<p style="color: #666; font-size: 14px; margin-bottom: 24px;">
+    Расчёт агрегатов и группировок выполняется методами <code>aggregate()</code> и <code>annotate()</code> 
+    фреймворка Django ORM.
+</p>
+
+<!-- Сводные карточки показателей -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 30px;">
+    <div class="card" style="text-align: center; margin-bottom: 0;">
+        <div style="font-size: 28px; font-weight: 700;">{{ counts.total_notes }}</div>
+        <div class="meta-line" style="margin-bottom: 0;">Всего заметок</div>
+    </div>
+    <div class="card" style="text-align: center; margin-bottom: 0;">
+        <div style="font-size: 28px; font-weight: 700;">{{ counts.pinned_notes }}</div>
+        <div class="meta-line" style="margin-bottom: 0;">Закреплённых заметок</div>
+    </div>
+    <div class="card" style="text-align: center; margin-bottom: 0;">
+        <div style="font-size: 28px; font-weight: 700;">{{ counts.total_reminders }}</div>
+        <div class="meta-line" style="margin-bottom: 0;">Всего напоминаний</div>
+    </div>
+    <div class="card" style="text-align: center; margin-bottom: 0;">
+        <div style="font-size: 28px; font-weight: 700; color: #276749;">{{ counts.completed_reminders }}</div>
+        <div class="meta-line" style="margin-bottom: 0;">Выполненных задач</div>
+    </div>
+    <div class="card" style="text-align: center; margin-bottom: 0;">
+        <div style="font-size: 28px; font-weight: 700; color: #b30000;">{{ counts.critical_reminders }}</div>
+        <div class="meta-line" style="margin-bottom: 0;">Критических задач</div>
+    </div>
+</div>
+
+<!-- Распределение заметок и напоминаний по категориям -->
+<div class="card" style="padding: 20px; margin-bottom: 24px;">
+    <h3 style="font-size: 18px; margin-top: 0; margin-bottom: 14px;">Статистика по категориям (annotate)</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Категория</th>
+                <th>Описание</th>
+                <th style="width: 140px; text-align: center;">Количество заметок</th>
+                <th style="width: 160px; text-align: center;">Количество напоминаний</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for cat in category_stats %}
+            <tr>
+                <td><strong>{{ cat.name }}</strong></td>
+                <td><small style="color: #666;">{{ cat.description }}</small></td>
+                <td style="text-align: center;">{{ cat.notes_count }}</td>
+                <td style="text-align: center;">{{ cat.reminders_count }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" style="text-align: center; color: #666;">Категорий нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Распределение напоминаний по приоритетам -->
+<div class="card" style="padding: 20px;">
+    <h3 style="font-size: 18px; margin-top: 0; margin-bottom: 14px;">Распределение напоминаний по уровням приоритета</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Приоритет</th>
+                <th style="width: 160px; text-align: center;">Количество задач</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in priority_stats %}
+            <tr>
+                <td>
+                    <span class="badge badge-{{ p.priority }}">{{ p.priority|capfirst }}</span>
+                </td>
+                <td style="text-align: center; font-weight: 600;">{{ p.reminders_count }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="2" style="text-align: center; color: #666;">Данных нет.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

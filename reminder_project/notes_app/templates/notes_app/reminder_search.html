@@ -1,23 +1,61 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head><meta charset="UTF-8"><title>Поиск напоминаний</title></head>
-<body style="font-family: sans-serif; max-width: 800px; margin: 40px auto;">
-    <p><a href="{% url 'notes_list' %}">Заметки</a> |
-        <a href="{% url 'reminders_list' %}">Все напоминания</a> |
-        <a href="{% url 'reminders_with_notes' %}">Связанные данные</a> |
-        <a href="{% url 'statistics' %}">Статистика</a></p>
-    <h1>Поиск напоминаний по дате</h1>
-    <form method="get">
-        <label for="date">Дата:</label>
-        <input id="date" type="date" name="date" value="{{ raw_date }}" required>
-        <button type="submit">Найти</button>
-    </form>
-    {% if error %}<p style="color: #b22222;">{{ error }}</p>{% endif %}
-    {% if searched and not error %}
-        <h2>Результаты: {{ selected_date }}</h2>
-        {% for reminder in reminders %}
-            <p><strong>{{ reminder.title }}</strong> — {{ reminder.priority }}</p>
-        {% empty %}<p>На выбранную дату напоминаний нет.</p>{% endfor %}
+{% extends "base.html" %}
+
+{% block title %}Поиск напоминаний — Reminder{% endblock %}
+
+{% block content %}
+<h2 style="font-size: 22px; font-weight: 600; margin-bottom: 16px;">Поиск напоминаний по дате</h2>
+
+<form method="get" style="display: flex; gap: 10px; align-items: center; margin-bottom: 24px; padding: 14px; background: #fafafa; border: 1px solid #e5e5e5; border-radius: 4px;">
+    <label for="id-search-date" style="font-weight: 500;">Дата срока:</label>
+    <input id="id-search-date" type="date" name="date" value="{{ raw_date }}" required>
+    <button type="submit" class="btn btn-sm">Найти</button>
+    {% if raw_date %}
+        <a href="{% url 'reminder_search' %}" class="btn btn-outline btn-sm">Очистить</a>
     {% endif %}
-</body>
-</html>
+</form>
+
+{% if error %}
+    <div style="padding: 12px; border: 1px solid #9b2c2c; background: #fff5f5; color: #9b2c2c; border-radius: 4px; margin-bottom: 20px;">
+        {{ error }}
+    </div>
+{% endif %}
+
+{% if searched and not error %}
+    <div class="card" style="padding: 20px;">
+        <h3 style="margin-top: 0; font-size: 18px; margin-bottom: 12px;">Результаты поиска на дату {{ selected_date|date:"d.m.Y" }}</h3>
+        
+        {% if reminders %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Название задачи</th>
+                        <th>Категория</th>
+                        <th>Приоритет</th>
+                        <th>Связанная заметка</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in reminders %}
+                    <tr>
+                        <td>{{ r.due_time|time:"H:i"|default:"Весь день" }}</td>
+                        <td><strong>{{ r.title }}</strong></td>
+                        <td>{{ r.category.name|default:"Без категории" }}</td>
+                        <td><span class="badge badge-{{ r.priority }}">{{ r.priority_label }}</span></td>
+                        <td>
+                            {% if r.note %}
+                                <a href="{% url 'note_detail' r.note.id %}" style="color: #1a1a1a; text-decoration: underline;">{{ r.note.title }}</a>
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p style="color: #666; margin: 0;">На выбранную дату напоминаний не найдено.</p>
+        {% endif %}
+    </div>
+{% endif %}
+{% endblock %}
