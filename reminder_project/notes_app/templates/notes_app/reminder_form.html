@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} — Reminder{% endblock %}
+
+{% block content %}
+<p style="margin-bottom: 20px;">
+    <a href="{% url 'reminders_list' %}" class="btn btn-outline btn-sm">&larr; К списку напоминаний</a>
+</p>
+
+<div class="card" style="max-width: 640px; margin: 0 auto; padding: 24px;">
+    <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600;">{{ title }}</h2>
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-danger">
+            {{ form.non_field_errors }}
+        </div>
+    {% endif %}
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+            {{ form.title }}
+            {% if form.title.help_text %}
+                <div class="form-help">{{ form.title.help_text }}</div>
+            {% endif %}
+            {{ form.title.errors }}
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+            <div class="form-group">
+                <label class="form-label" for="{{ form.due_date.id_for_label }}">{{ form.due_date.label }}</label>
+                {{ form.due_date }}
+                {% if form.due_date.help_text %}
+                    <div class="form-help">{{ form.due_date.help_text }}</div>
+                {% endif %}
+                {{ form.due_date.errors }}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.due_time.id_for_label }}">{{ form.due_time.label }}</label>
+                {{ form.due_time }}
+                {% if form.due_time.help_text %}
+                    <div class="form-help">{{ form.due_time.help_text }}</div>
+                {% endif %}
+                {{ form.due_time.errors }}
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+            <div class="form-group">
+                <label class="form-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+                {{ form.category }}
+                {{ form.category.errors }}
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="{{ form.priority.id_for_label }}">{{ form.priority.label }}</label>
+                {{ form.priority }}
+                {{ form.priority.errors }}
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>
+            {{ form.note }}
+            <div class="form-help">При необходимости привяжите напоминание к существующей заметке.</div>
+            {{ form.note.errors }}
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.description.id_for_label }}">{{ form.description.label }}</label>
+            {{ form.description }}
+            {{ form.description.errors }}
+        </div>
+
+        <div style="display: flex; gap: 10px; margin-top: 20px;">
+            <button type="submit" class="btn btn-primary">{{ button_text|default:"Сохранить" }}</button>
+            <a href="{% url 'reminders_list' %}" class="btn btn-outline">Отмена</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

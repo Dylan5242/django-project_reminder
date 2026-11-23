@@ -3,9 +3,17 @@
 {% block title %}{{ note.title }} — Reminder{% endblock %}
 
 {% block content %}
-<p style="margin-bottom: 20px;">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
     <a href="{% url 'notes_list' %}" class="btn btn-outline btn-sm">&larr; Ко всем заметкам</a>
-</p>
+    <div style="display: flex; gap: 8px;">
+        <a href="{% url 'note_update' note.id %}" class="btn btn-outline btn-sm">Редактировать</a>
+        <a href="{% url 'reminder_create' %}?note={{ note.id }}" class="btn btn-outline btn-sm">+ Напоминание</a>
+        <form method="post" action="{% url 'note_delete' note.id %}" style="display: inline;" onsubmit="return confirm('Вы уверены, что хотите удалить эту заметку?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger btn-sm">Удалить</button>
+        </form>
+    </div>
+</div>
 
 <div class="card {% if note.is_pinned %}card-pinned{% endif %}" style="padding: 24px;">
     <div style="display: flex; justify-content: space-between; align-items: flex-start;">
@@ -26,6 +34,12 @@
         <strong>Создано:</strong> {{ note.created_at|date:"d.m.Y H:i" }} &nbsp;|&nbsp;
         <strong>Обновлено:</strong> {{ note.updated_at|date:"d.m.Y H:i" }}
     </div>
+
+    {% if note.image %}
+        <div style="margin: 18px 0;">
+            <img src="{{ note.image.url }}" alt="{{ note.title }}" style="max-width: 100%; max-height: 400px; border-radius: 4px; border: 1px solid #e0e0e0; display: block;">
+        </div>
+    {% endif %}
 
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 18px 0;">
 

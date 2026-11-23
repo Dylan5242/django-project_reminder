@@ -3,12 +3,14 @@
 Проверяют базовые запросы, фильтрацию, поиск, сортировку, связи, агрегаты и пагинацию.
 """
 
-from datetime import date, time
+from datetime import date, time, timedelta
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.test import Client, TestCase
+from django.urls import reverse
 
+from .forms import NoteForm, ReminderFilterForm, ReminderForm
 from .models import Category, Note, Reminder
 
 
@@ -248,3 +250,199 @@ class ReminderORMTestCase(TestCase):
         self.assertEqual(response.context["site_name"], "Reminder")
         self.assertEqual(response.context["global_notes_count"], 2)
         self.assertEqual(response.context["global_active_reminders_count"], 3)
+
+    # =================================================================
+    # 10. Проверка форм ПР11 (forms.Form и ModelForm)
+    # =================================================================
+
+    def test_reminder_filter_form_valid_and_invalid(self):
+        """Проверка формы фильтрации ReminderFilterForm: валидные и невалидные данные."""
+        # Валидная форма
+        valid_form = ReminderFilterForm(
+            data={
+                "date": "2026-11-20",
+                "category": self.cat_study.id,
+                "status": "active",
+                "priority": "high",
+                "sort": "priority",
+            }
+        )
+        self.assertTrue(valid_form.is_valid())
+        self.assertEqual(valid_form.cleaned_data["date"], date(2026, 11, 20))
+        self.assertEqual(valid_form.cleaned_data["category"], self.cat_study)
+
+        # Невалидная форма (некорректная дата)
+        invalid_form = ReminderFilterForm(
+            data={"date": "invalid-date-format", "status": "unknown_status"}
+        )
+        self.assertFalse(invalid_form.is_valid())
+        self.assertIn("date", invalid_form.errors)
+        self.assertIn("status", invalid_form.errors)
+
+        # Запрос с некорректными GET-параметрами не вызывает исключений сервера (500)
+        response = self.client.get("/reminders/?date=invalid-date&status=unknown")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("filter_form", response.context)
+
+    def test_note_form_validation(self):
+        """Проверка валидации полей ModelForm NoteForm."""
+        # Слишком короткий заголовок (< 3 символов)
+        form_short = NoteForm(
+            data={
+                "title": "AB",
+                "content": "Test content",
+            }
+        )
+        self.assertFalse(form_short.is_valid())
+        self.assertIn("title", form_short.errors)
+
+        # Корректная форма
+        form_valid = NoteForm(
+            data={
+                "title": "Новая валидная заметка",
+                "content": "Тестовое содержание",
+                "tags": "тест, django",
+            }
+        )
+        self.assertTrue(form_valid.is_valid())
+        note = form_valid.save()
+        self.assertIsNotNone(note.id)
+        self.assertEqual(note.title, "Новая валидная заметка")
+
+    def test_reminder_form_due_date_and_conflict_validation(self):
+        """Проверка валидации срока и проверки конфликтов в ReminderForm."""
+        tomorrow = date.today() + timedelta(days=1)
+        yesterday = date.today() - timedelta(days=1)
+
+        # Срок в прошлом для нового напоминания отклоняется
+        past_form = ReminderForm(
+            data={
+                "title": "Задача в прошлом",
+                "due_date": yesterday,
+                "priority": "medium",
+            }
+        )
+        self.assertFalse(past_form.is_valid())
+        self.assertIn("due_date", past_form.errors)
+
+        # Создаем первое напоминание на завтра
+        initial_form = ReminderForm(
+            data={
+                "title": "Синхронизация команды",
+                "due_date": tomorrow,
+                "due_time": "15:00:00",
+                "priority": "high",
+            }
+        )
+        self.assertTrue(initial_form.is_valid())
+        r1 = initial_form.save()
+
+        # Попытка создать конфликтное активное напоминание на то же время отклоняется
+        conflict_form = ReminderForm(
+            data={
+                "title": "Синхронизация команды",
+                "due_date": tomorrow,
+                "due_time": "15:00:00",
+                "priority": "medium",
+            }
+        )
+        self.assertFalse(conflict_form.is_valid())
+        self.assertIn("__all__", conflict_form.errors)
+
+        # При редактировании существующего объекта конфликт сам с собой исключается
+        edit_form = ReminderForm(
+            data={
+                "title": "Синхронизация команды",
+                "due_date": tomorrow,
+                "due_time": "15:00:00",
+                "priority": "critical",
+            },
+            instance=r1,
+        )
+        self.assertTrue(edit_form.is_valid(), edit_form.errors)
+
+    def test_cancelled_reminder_does_not_conflict(self):
+        """Отмененное напоминание освобождает время и не создает конфликт (п. 14 чек-листа)."""
+        future_date = date.today() + timedelta(days=5)
+        # Отменяем r1
+        r = Reminder.objects.create(
+            title="Отмененная встреча",
+            due_date=future_date,
+            due_time=time(10, 0),
+            priority=Reminder.Priority.LOW,
+            status=Reminder.Status.CANCELLED,
+        )
+        self.assertEqual(r.status, Reminder.Status.CANCELLED)
+
+        # Создаем новое напоминание на то же время — должно пройти без ошибок
+        new_form = ReminderForm(
+            data={
+                "title": "Отмененная встреча",
+                "due_date": future_date,
+                "due_time": "10:00:00",
+                "priority": "high",
+            }
+        )
+        self.assertTrue(new_form.is_valid())
+
+    def test_note_crud_views(self):
+        """Проверка представлений создания, редактирования и удаления заметки."""
+        # 1. GET создание
+        get_res = self.client.get(reverse("note_create"))
+        self.assertEqual(get_res.status_code, 200)
+        self.assertIn("form", get_res.context)
+
+        # 2. POST создание
+        post_res = self.client.post(
+            reverse("note_create"),
+            {
+                "title": "Заметка через View",
+                "content": "Создана интеграционным тестом",
+                "tags": "test, forms",
+            },
+        )
+        self.assertEqual(post_res.status_code, 302)
+        created_note = Note.objects.get(title="Заметка через View")
+
+        # 3. GET редактирование
+        edit_get = self.client.get(reverse("note_update", args=[created_note.id]))
+        self.assertEqual(edit_get.status_code, 200)
+
+        # 4. POST редактирование
+        edit_post = self.client.post(
+            reverse("note_update", args=[created_note.id]),
+            {
+                "title": "Обновленная заметка",
+                "content": "Новое содержание",
+                "tags": "updated",
+            },
+        )
+        self.assertEqual(edit_post.status_code, 302)
+        created_note.refresh_from_db()
+        self.assertEqual(created_note.title, "Обновленная заметка")
+
+        # 5. GET удаление запрещено (требуется POST)
+        del_get = self.client.get(reverse("note_delete", args=[created_note.id]))
+        self.assertEqual(del_get.status_code, 405)
+
+        # 6. POST удаление
+        del_post = self.client.post(reverse("note_delete", args=[created_note.id]))
+        self.assertEqual(del_post.status_code, 302)
+        self.assertFalse(Note.objects.filter(id=created_note.id).exists())
+
+    def test_reminder_cancel_view_protection_and_execution(self):
+        """Проверка отмены напоминания: защита от GET и корректный POST."""
+        # GET-запрос должен возвращать 405 Method Not Allowed (п. 20 чек-листа)
+        get_res = self.client.get(reverse("reminder_cancel", args=[self.rem1.id]))
+        self.assertEqual(get_res.status_code, 405)
+
+        # POST-запрос успешно отменяет напоминание
+        post_res = self.client.post(reverse("reminder_cancel", args=[self.rem1.id]))
+        self.assertEqual(post_res.status_code, 302)
+        self.rem1.refresh_from_db()
+        self.assertEqual(self.rem1.status, Reminder.Status.CANCELLED)
+        self.assertFalse(self.rem1.is_completed)
+
+        # Запрос к несуществующему напоминанию возвращает 404
+        res_404 = self.client.post(reverse("reminder_cancel", args=[99999]))
+        self.assertEqual(res_404.status_code, 404)

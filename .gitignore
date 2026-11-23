@@ -2,11 +2,17 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*/__pycache__/
+*/**/__pycache__/
 
 # Environments
 .venv/
 venv/
 ENV/
+
+# Media files
+media/
+reminder_project/media/
 
 # Editor and OS files
 .vscode/

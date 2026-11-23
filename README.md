@@ -1,16 +1,16 @@
 # Reminder
 
-Веб-приложение заметок и напоминаний на Django ORM.
+Веб-приложение заметок и напоминаний на Django ORM с развитой системой форм и загрузкой медиафайлов.
 
-Подробная документация, руководство по установке, описание ORM-моделей и таблицы запросов находятся в папке `reminder_project/`:
+Подробная документация, руководство по установке, описание ORM-моделей, форм и чек-лист ПР11 находятся в папке `reminder_project/`:
 👉 [reminder_project/README.md](./reminder_project/README.md)
 
 ### Быстрый старт:
 ```bash
 cd reminder_project
-pip install django flake8
+pip install django django-debug-toolbar unidecode Pillow flake8
 python manage.py migrate
 python manage.py load_initial_data
-python manage.py test
+python manage.py test notes_app
 python manage.py runserver
 ```

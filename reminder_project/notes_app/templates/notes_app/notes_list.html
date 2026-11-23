@@ -3,9 +3,12 @@
 {% block title %}Заметки — Reminder{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20px;">
-    <h2 style="margin: 0; font-size: 22px; font-weight: 600;">Список заметок</h2>
-    <span style="font-size: 13px; color: #666;">Всего записей: {{ total_count }}</span>
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+    <div>
+        <h2 style="margin: 0; font-size: 22px; font-weight: 600;">Список заметок</h2>
+        <span style="font-size: 13px; color: #666;">Всего записей: {{ total_count }}</span>
+    </div>
+    <a href="{% url 'note_create' %}" class="btn btn-primary">+ Создать заметку</a>
 </div>
 
 <!-- Панель поиска и фильтрации -->

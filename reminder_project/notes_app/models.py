@@ -82,6 +82,13 @@ class Note(models.Model):
         verbose_name="Закреплена",
         help_text="Отображать заметку вверху списка",
     )
+    image = models.ImageField(
+        upload_to="notes/",
+        blank=True,
+        null=True,
+        verbose_name="Изображение",
+        help_text="Прикрепить изображение к заметке",
+    )
     slug = models.SlugField(
         max_length=220,
         unique=True,

@@ -1,14 +1,18 @@
 """
-Представления приложения Reminder на базе Django ORM.
-Все запросы к данным переведены на методы QuerySet, фильтрацию, аннотирование и пагинацию.
+Представления приложения Reminder на базе Django ORM и форм Django.
+Все запросы переведены на методы QuerySet, фильтрацию, аннотирование и формы (Form/ModelForm).
 """
 
 from datetime import date, datetime
+from django.contrib import messages
+from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
+from .forms import NoteForm, ReminderFilterForm, ReminderForm
 from .models import Category, Note, Reminder
 
 
@@ -101,56 +105,127 @@ def note_detail(request, note_id=None, slug=None):
     )
 
 
+def note_create(request):
+    """
+    Создание новой заметки через ModelForm:
+    - GET: отображение пустой формы
+    - POST: валидация, сохранение объекта, загрузка файла (multipart/form-data)
+    """
+    if request.method == "POST":
+        form = NoteForm(request.POST, request.FILES)
+        if form.is_valid():
+            note = form.save(commit=False)
+            if request.user.is_authenticated:
+                note.user = request.user
+            else:
+                default_user = User.objects.first()
+                if default_user:
+                    note.user = default_user
+            note.save()
+            messages.success(request, f'Заметка «{note.title}» успешно создана.')
+            return redirect(note.get_absolute_url())
+    else:
+        form = NoteForm()
+
+    return render(
+        request,
+        "notes_app/note_form.html",
+        {
+            "form": form,
+            "title": "Создание новой заметки",
+            "button_text": "Создать заметку",
+        },
+    )
+
+
+def note_update(request, note_id: int):
+    """
+    Редактирование существующей заметки через ModelForm (instance=note):
+    - GET: предзаполнение формы данными существующего объекта
+    - POST: валидация и сохранение изменений
+    """
+    note = get_object_or_404(Note, id=note_id)
+
+    if request.method == "POST":
+        form = NoteForm(request.POST, request.FILES, instance=note)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f'Заметка «{note.title}» успешно обновлена.')
+            return redirect(note.get_absolute_url())
+    else:
+        form = NoteForm(instance=note)
+
+    return render(
+        request,
+        "notes_app/note_form.html",
+        {
+            "form": form,
+            "note": note,
+            "title": f"Редактирование заметки: {note.title}",
+            "button_text": "Сохранить изменения",
+        },
+    )
+
+
+@require_POST
+def note_delete(request, note_id: int):
+    """
+    Удаление заметки по запросу методом POST (защита от случайного удаления через GET).
+    """
+    note = get_object_or_404(Note, id=note_id)
+    title = note.title
+    note.delete()
+    messages.success(request, f'Заметка «{title}» успешно удалена.')
+    return redirect("notes_list")
+
+
 # ---------------------------------------------------------------------
 # 2. НАПОМИНАНИЯ (REMINDERS)
 # ---------------------------------------------------------------------
 
 def reminders_list(request):
     """
-    Список напоминаний с поддержкой:
-    - фильтрации по статусу (активные / выполненные / важные через exclude)
-    - фильтрации по категории
-    - сортировки по полям модели и полям связанной модели
-    - select_related для предотвращения проблем N+1
-    - Paginator
+    Список напоминаний с поддержкой формы фильтрации ReminderFilterForm (forms.Form):
+    - валидация GET-параметров через form.is_valid()
+    - безопасное извлечение проверенных значений через form.cleaned_data
+    - фильтрация по дате, категории, статусу, приоритету
+    - сортировка по белому списку
+    - постраничный вывод (Paginator)
     """
-    status_filter = request.GET.get("status", "all").strip()
-    category_id = request.GET.get("category", "").strip()
-    sort_param = request.GET.get("sort", "").strip()
-
-    # 3.1 Запрос со связанными объектами
+    has_params = bool(request.GET)
+    filter_form = ReminderFilterForm(request.GET if has_params else None)
     queryset = Reminder.objects.select_related("note", "category", "user").all()
 
-    # 3.2 Фильтрация по статусу
-    if status_filter == "active":
-        # Фильтрация по одному условию
-        queryset = queryset.filter(is_completed=False)
-    elif status_filter == "completed":
-        queryset = queryset.filter(is_completed=True)
-    elif status_filter == "important":
-        # Исключение записей с низким приоритетом с помощью exclude()
-        queryset = queryset.exclude(priority=Reminder.Priority.LOW).filter(is_completed=False)
+    if has_params and filter_form.is_valid():
+        date_val = filter_form.cleaned_data.get("date")
+        category_val = filter_form.cleaned_data.get("category")
+        status_val = filter_form.cleaned_data.get("status")
+        priority_val = filter_form.cleaned_data.get("priority")
+        sort_val = filter_form.cleaned_data.get("sort")
 
-    # 3.3 Фильтрация по полю связанной модели
-    if category_id.isdigit():
-        queryset = queryset.filter(category_id=int(category_id))
+        if date_val:
+            queryset = queryset.filter(due_date=date_val)
+        if category_val:
+            queryset = queryset.filter(category=category_val)
+        if status_val:
+            queryset = queryset.filter(status=status_val)
+        if priority_val:
+            queryset = queryset.filter(priority=priority_val)
 
-    # 3.4 Сортировка по белому списку полей
-    valid_sorts = {
-        "date": ("due_date", "due_time"),
-        "-date": ("-due_date", "-due_time"),
-        "priority": ("-priority", "due_date"),
-        "category": ("category__name", "due_date"),
-    }
-    order_fields = valid_sorts.get(sort_param, ("is_completed", "due_date", "due_time"))
-    queryset = queryset.order_by(*order_fields)
+        valid_sorts = {
+            "due_date": ("is_completed", "due_date", "due_time"),
+            "priority": ("-priority", "due_date"),
+            "title": ("title", "due_date"),
+        }
+        order_fields = valid_sorts.get(sort_val, ("is_completed", "due_date", "due_time"))
+        queryset = queryset.order_by(*order_fields)
+    else:
+        # При пустом запросе или некорректных GET-параметрах возвращается базовый порядок
+        queryset = queryset.order_by("is_completed", "due_date", "due_time")
 
-    # 3.5 Постраничный вывод
     paginator = Paginator(queryset, 5)
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
-
-    categories = Category.objects.all()
 
     return render(
         request,
@@ -158,12 +233,91 @@ def reminders_list(request):
         {
             "reminders": page_obj,
             "page_obj": page_obj,
-            "status_filter": status_filter,
-            "categories": categories,
-            "selected_category": int(category_id) if category_id.isdigit() else None,
-            "selected_sort": sort_param,
+            "filter_form": filter_form,
+            "total_count": queryset.count(),
         },
     )
+
+
+def reminder_create(request):
+    """
+    Создание нового напоминания через ModelForm:
+    - GET: пустая форма
+    - POST: валидация срока исполнения и проверка на конфликты расписания
+    """
+    if request.method == "POST":
+        form = ReminderForm(request.POST)
+        if form.is_valid():
+            reminder = form.save(commit=False)
+            if request.user.is_authenticated:
+                reminder.user = request.user
+            else:
+                default_user = User.objects.first()
+                if default_user:
+                    reminder.user = default_user
+            reminder.save()
+            messages.success(request, f'Напоминание «{reminder.title}» успешно создано.')
+            return redirect("reminders_list")
+    else:
+        initial = {}
+        note_id = request.GET.get("note")
+        if note_id and note_id.isdigit():
+            initial["note"] = note_id
+        form = ReminderForm(initial=initial)
+
+    return render(
+        request,
+        "notes_app/reminder_form.html",
+        {
+            "form": form,
+            "title": "Создание нового напоминания",
+            "button_text": "Создать напоминание",
+        },
+    )
+
+
+def reminder_update(request, reminder_id: int):
+    """
+    Редактирование существующего напоминания через ModelForm:
+    - предзаполнение формы данными напоминания
+    - исключение текущего напоминания из проверки конфликтов (exclude(pk=instance.pk))
+    """
+    reminder = get_object_or_404(Reminder, id=reminder_id)
+
+    if request.method == "POST":
+        form = ReminderForm(request.POST, instance=reminder)
+        if form.is_valid():
+            form.save()
+            messages.success(request, f'Напоминание «{reminder.title}» успешно обновлено.')
+            return redirect("reminders_list")
+    else:
+        form = ReminderForm(instance=reminder)
+
+    return render(
+        request,
+        "notes_app/reminder_form.html",
+        {
+            "form": form,
+            "reminder": reminder,
+            "title": f"Редактирование напоминания: {reminder.title}",
+            "button_text": "Сохранить изменения",
+        },
+    )
+
+
+@require_POST
+def reminder_cancel(request, reminder_id: int):
+    """
+    Отмена напоминания с переводом статуса в CANCELLED.
+    Защищено декоратором @require_POST (возвращает 405 Method Not Allowed при попытке GET-запроса).
+    Отменённые напоминания освобождают время и не блокируют создание новых.
+    """
+    reminder = get_object_or_404(Reminder, id=reminder_id)
+    reminder.status = Reminder.Status.CANCELLED
+    reminder.is_completed = False
+    reminder.save()
+    messages.info(request, f'Напоминание «{reminder.title}» отменено.')
+    return redirect("reminders_list")
 
 
 def reminders_by_date(request):

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} — Reminder{% endblock %}
+
+{% block content %}
+<p style="margin-bottom: 20px;">
+    {% if note %}
+        <a href="{{ note.get_absolute_url }}" class="btn btn-outline btn-sm">&larr; Вернуться к заметке</a>
+    {% else %}
+        <a href="{% url 'notes_list' %}" class="btn btn-outline btn-sm">&larr; К списку заметок</a>
+    {% endif %}
+</p>
+
+<div class="card" style="max-width: 720px; margin: 0 auto; padding: 24px;">
+    <h2 style="margin: 0 0 20px 0; font-size: 20px; font-weight: 600;">{{ title }}</h2>
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-danger">
+            {{ form.non_field_errors }}
+        </div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+            {{ form.title }}
+            {% if form.title.help_text %}
+                <div class="form-help">{{ form.title.help_text }}</div>
+            {% endif %}
+            {{ form.title.errors }}
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.category.id_for_label }}">{{ form.category.label }}</label>
+            {{ form.category }}
+            {% if form.category.help_text %}
+                <div class="form-help">{{ form.category.help_text }}</div>
+            {% endif %}
+            {{ form.category.errors }}
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.content.id_for_label }}">{{ form.content.label }}</label>
+            {{ form.content }}
+            {% if form.content.help_text %}
+                <div class="form-help">{{ form.content.help_text }}</div>
+            {% endif %}
+            {{ form.content.errors }}
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.tags.id_for_label }}">{{ form.tags.label }}</label>
+            {{ form.tags }}
+            {% if form.tags.help_text %}
+                <div class="form-help">{{ form.tags.help_text }}</div>
+            {% endif %}
+            {{ form.tags.errors }}
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="{{ form.image.id_for_label }}">{{ form.image.label }}</label>
+            {% if note and note.image %}
+                <div style="margin-bottom: 8px;">
+                    <span style="font-size: 13px; color: #555;">Текущее изображение:</span>
+                    <a href="{{ note.image.url }}" target="_blank" style="font-size: 13px; color: #1a1a1a;">{{ note.image.name }}</a>
+                </div>
+            {% endif %}
+            {{ form.image }}
+            {% if form.image.help_text %}
+                <div class="form-help">{{ form.image.help_text }}</div>
+            {% endif %}
+            {{ form.image.errors }}
+        </div>
+
+        <div class="form-group" style="margin-top: 14px; margin-bottom: 24px;">
+            <label style="display: flex; align-items: center; cursor: pointer; font-size: 14px;">
+                {{ form.is_pinned }}
+                <span>{{ form.is_pinned.label }}</span>
+            </label>
+            {% if form.is_pinned.help_text %}
+                <div class="form-help" style="margin-left: 24px;">{{ form.is_pinned.help_text }}</div>
+            {% endif %}
+            {{ form.is_pinned.errors }}
+        </div>
+
+        <div style="display: flex; gap: 10px;">
+            <button type="submit" class="btn btn-primary">{{ button_text|default:"Сохранить" }}</button>
+            {% if note %}
+                <a href="{{ note.get_absolute_url }}" class="btn btn-outline">Отмена</a>
+            {% else %}
+                <a href="{% url 'notes_list' %}" class="btn btn-outline">Отмена</a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}
