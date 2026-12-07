@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Заметки — Reminder{% endblock %}
+{% block title %}{{ title|default:"Заметки" }} — Reminder{% endblock %}
 
 {% block content %}
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
@@ -71,19 +71,19 @@
     </div>
 {% endfor %}
 
-<!-- Постраничная навигация (Paginator) -->
+<!-- Постраничная навигация (Paginator + query_params из DataMixin) -->
 {% if page_obj.has_other_pages %}
     <div class="pagination">
         {% if page_obj.has_previous %}
-            <a href="?page=1{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">В начало</a>
-            <a href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">Назад</a>
+            <a href="?page=1{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">В начало</a>
+            <a href="?page={{ page_obj.previous_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">Назад</a>
         {% endif %}
 
         <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
 
         {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">Вперед</a>
-            <a href="?page={{ page_obj.paginator.num_pages }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_category %}&category={{ selected_category }}{% endif %}{% if selected_sort %}&sort={{ selected_sort }}{% endif %}" class="btn btn-outline btn-sm">В конец</a>
+            <a href="?page={{ page_obj.next_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">Вперед</a>
+            <a href="?page={{ page_obj.paginator.num_pages }}{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">В конец</a>
         {% endif %}
     </div>
 {% endif %}

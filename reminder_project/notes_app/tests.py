@@ -446,3 +446,112 @@ class ReminderORMTestCase(TestCase):
         # Запрос к несуществующему напоминанию возвращает 404
         res_404 = self.client.post(reverse("reminder_cancel", args=[99999]))
         self.assertEqual(res_404.status_code, 404)
+
+    # =================================================================
+    # 11. Проверка CBV и примеси DataMixin (КР-4)
+    # =================================================================
+
+    def test_cbv_datamixin_context_and_titles(self):
+        """Проверка заголовков, button_text и total_count, формируемых DataMixin."""
+        notes_res = self.client.get(reverse("notes_list"))
+        self.assertEqual(notes_res.status_code, 200)
+        self.assertEqual(notes_res.context["title"], "Заметки")
+        self.assertEqual(notes_res.context["total_count"], 2)
+
+        detail_res = self.client.get(reverse("note_detail", args=[self.note1.id]))
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertEqual(detail_res.context["title"], self.note1.title)
+        self.assertEqual(detail_res.context["related_reminders"].count(), 2)
+
+        create_res = self.client.get(reverse("note_create"))
+        self.assertEqual(create_res.status_code, 200)
+        self.assertEqual(create_res.context["title"], "Создание новой заметки")
+        self.assertEqual(create_res.context["button_text"], "Создать заметку")
+
+        reminders_res = self.client.get(reverse("reminders_list"))
+        self.assertEqual(reminders_res.status_code, 200)
+        self.assertEqual(reminders_res.context["title"], "Напоминания")
+        self.assertEqual(reminders_res.context["total_count"], 4)
+
+        stats_res = self.client.get(reverse("statistics"))
+        self.assertEqual(stats_res.status_code, 200)
+        self.assertEqual(stats_res.context["title"], "Статистика")
+
+    def test_notes_pagination_preserves_filters(self):
+        """Проверка постраничного вывода заметок с сохранением параметров фильтрации."""
+        for i in range(6):
+            Note.objects.create(
+                user=self.user,
+                category=self.cat_work,
+                title=f"Пагинация заметка {i + 1}",
+                content="Контент для проверки постраничного вывода.",
+                tags="page",
+            )
+
+        res = self.client.get(
+            reverse("notes_list"),
+            {"category": self.cat_work.id, "q": "Пагинация", "sort": "title", "page": 2},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.context["is_paginated"])
+        self.assertEqual(res.context["total_count"], 6)
+        self.assertEqual(res.context["page_obj"].number, 2)
+        self.assertEqual(len(res.context["notes"]), 2)
+        query_params = res.context["query_params"]
+        self.assertIn(f"category={self.cat_work.id}", query_params)
+        self.assertIn("sort=title", query_params)
+        self.assertNotIn("page=", query_params)
+
+    def test_server_side_owner_assignment_on_create(self):
+        """Проверка назначения владельца на стороне сервера по авторизованному пользователю."""
+        other_user = User.objects.create_user(
+            username="author2",
+            email="author2@example.com",
+            password="password123",
+        )
+        self.client.force_login(other_user)
+
+        note_res = self.client.post(
+            reverse("note_create"),
+            {
+                "title": "Заметка авторизованного автора",
+                "content": "Текст заметки",
+                "tags": "auth",
+            },
+        )
+        self.assertEqual(note_res.status_code, 302)
+        created_note = Note.objects.get(title="Заметка авторизованного автора")
+        self.assertEqual(created_note.user, other_user)
+
+        tomorrow = date.today() + timedelta(days=2)
+        rem_res = self.client.post(
+            reverse("reminder_create"),
+            {
+                "title": "Напоминание авторизованного автора",
+                "due_date": tomorrow.isoformat(),
+                "priority": Reminder.Priority.HIGH,
+            },
+        )
+        self.assertEqual(rem_res.status_code, 302)
+        created_rem = Reminder.objects.get(title="Напоминание авторизованного автора")
+        self.assertEqual(created_rem.user, other_user)
+
+    def test_reminder_update_cbv(self):
+        """Проверка редактирования напоминания через UpdateView."""
+        tomorrow = date.today() + timedelta(days=3)
+        res_get = self.client.get(reverse("reminder_update", args=[self.rem1.id]))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertIn("Редактирование напоминания:", res_get.context["title"])
+
+        res_post = self.client.post(
+            reverse("reminder_update", args=[self.rem1.id]),
+            {
+                "title": "Обновлённое напоминание CBV",
+                "due_date": tomorrow.isoformat(),
+                "priority": Reminder.Priority.CRITICAL,
+            },
+        )
+        self.assertEqual(res_post.status_code, 302)
+        self.rem1.refresh_from_db()
+        self.assertEqual(self.rem1.title, "Обновлённое напоминание CBV")
+        self.assertEqual(self.rem1.priority, Reminder.Priority.CRITICAL)

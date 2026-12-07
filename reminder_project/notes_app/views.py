@@ -1,170 +1,157 @@
 """
-Представления приложения Reminder на базе Django ORM и форм Django.
-Все запросы переведены на методы QuerySet, фильтрацию, аннотирование и формы (Form/ModelForm).
+Представления приложения Reminder на базе классовых представлений Django (CBV),
+примеси DataMixin, Django ORM и форм Django (Form/ModelForm).
 """
 
 from datetime import date, datetime
 from django.contrib import messages
 from django.contrib.auth.models import User
-from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 
 from .forms import NoteForm, ReminderFilterForm, ReminderForm
 from .models import Category, Note, Reminder
+from .utils import DataMixin
+
+
+def _assign_owner(request, instance):
+    """Назначает владельца объекта на стороне сервера по текущему пользователю."""
+    if request.user.is_authenticated:
+        instance.user = request.user
+    else:
+        default_user = User.objects.first()
+        if default_user:
+            instance.user = default_user
 
 
 # ---------------------------------------------------------------------
-# 1. ЗАМЕТКИ (NOTES)
+# 1. ЗАМЕТКИ (NOTES — CBV + DataMixin)
 # ---------------------------------------------------------------------
 
-def notes_list(request):
+class NoteListView(DataMixin, ListView):
     """
-    Список всех заметок с поддержкой:
-    - поиска по нескольким текстовым полям (Q-объекты, icontains)
-    - фильтрации по категории (filter)
-    - безопасной сортировки (order_by)
-    - оптимизации связанных объектов (select_related)
-    - постраничной разбивки (Paginator)
+    Список всех заметок на базе ListView и DataMixin:
+    - поиск по нескольким текстовым полям (Q-объекты, icontains)
+    - фильтрация по категории (filter)
+    - безопасная сортировка (order_by по белому списку)
+    - оптимизация связанных объектов (select_related)
+    - постраничный вывод с сохранением GET-параметров фильтрации
     """
-    search_query = request.GET.get("q", "").strip()
-    category_id = request.GET.get("category", "").strip()
-    sort_param = request.GET.get("sort", "").strip()
 
-    # 1.1 Базовое получение набора с оптимизацией связей
-    queryset = Note.objects.select_related("category", "user").all()
+    model = Note
+    template_name = "notes_app/notes_list.html"
+    context_object_name = "notes"
+    title = "Заметки"
+    paginate_by = 4
 
-    # 1.2 Поиск по текстовым полям (заголовок, содержимое, теги)
-    if search_query:
-        queryset = queryset.filter(
-            Q(title__icontains=search_query)
-            | Q(content__icontains=search_query)
-            | Q(tags__icontains=search_query)
+    def get_queryset(self):
+        self.search_query = self.request.GET.get("q", "").strip()
+        self.category_id = self.request.GET.get("category", "").strip()
+        self.sort_param = self.request.GET.get("sort", "").strip()
+
+        queryset = Note.objects.select_related("category", "user").all()
+
+        if self.search_query:
+            queryset = queryset.filter(
+                Q(title__icontains=self.search_query)
+                | Q(content__icontains=self.search_query)
+                | Q(tags__icontains=self.search_query)
+            )
+
+        if self.category_id.isdigit():
+            queryset = queryset.filter(category_id=int(self.category_id))
+
+        valid_sorts = {
+            "title": ("title",),
+            "-title": ("-title",),
+            "date": ("-updated_at",),
+            "pinned": ("-is_pinned", "-updated_at"),
+        }
+        order_fields = valid_sorts.get(self.sort_param, ("-is_pinned", "-updated_at"))
+        return queryset.order_by(*order_fields)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_user_context(
+            **context,
+            categories=Category.objects.all(),
+            search_query=self.search_query,
+            selected_category=int(self.category_id) if self.category_id.isdigit() else None,
+            selected_sort=self.sort_param,
         )
 
-    # 1.3 Фильтрация по связанной категории
-    if category_id.isdigit():
-        queryset = queryset.filter(category_id=int(category_id))
 
-    # 1.4 Сортировка по заранее разрешенному белому списку
-    valid_sorts = {
-        "title": ("title",),
-        "-title": ("-title",),
-        "date": ("-updated_at",),
-        "pinned": ("-is_pinned", "-updated_at"),
-    }
-    order_fields = valid_sorts.get(sort_param, ("-is_pinned", "-updated_at"))
-    queryset = queryset.order_by(*order_fields)
-
-    # 1.5 Постраничный вывод
-    paginator = Paginator(queryset, 4)
-    page_number = request.GET.get("page")
-    page_obj = paginator.get_page(page_number)
-
-    # Категории для фильтра
-    categories = Category.objects.all()
-
-    return render(
-        request,
-        "notes_app/notes_list.html",
-        {
-            "notes": page_obj,
-            "page_obj": page_obj,
-            "categories": categories,
-            "search_query": search_query,
-            "selected_category": int(category_id) if category_id.isdigit() else None,
-            "selected_sort": sort_param,
-            "total_count": queryset.count(),
-        },
-    )
-
-
-def note_detail(request, note_id=None, slug=None):
+class NoteDetailView(DataMixin, DetailView):
     """
-    Детальный просмотр заметки по числовому ID или текстовому slug.
-    Демонстрирует получение объекта через get_object_or_404 и обращение к связанным напоминаниям.
+    Детальный просмотр заметки на базе DetailView и DataMixin.
+    Поддерживает маршруты как по числовому ID (<int:note_id>), так и по slug (<slug:slug>).
     """
-    qs = Note.objects.select_related("category", "user")
-    if slug is not None:
-        note = get_object_or_404(qs, slug=slug)
-    else:
-        note = get_object_or_404(qs, id=note_id)
 
-    # 2.2 Получение связанных напоминаний через обратную связь (related_name='reminders')
-    related_reminders = note.reminders.all().order_by("due_date")
+    model = Note
+    template_name = "notes_app/note_detail.html"
+    context_object_name = "note"
+    pk_url_kwarg = "note_id"
+    slug_url_kwarg = "slug"
 
-    return render(
-        request,
-        "notes_app/note_detail.html",
-        {
-            "note": note,
-            "related_reminders": related_reminders,
-        },
-    )
+    def get_queryset(self):
+        return Note.objects.select_related("category", "user")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        related_reminders = self.object.reminders.all().order_by("due_date")
+        return self.get_user_context(
+            **context,
+            title=self.object.title,
+            related_reminders=related_reminders,
+        )
 
 
-def note_create(request):
+class NoteCreateView(DataMixin, CreateView):
     """
-    Создание новой заметки через ModelForm:
-    - GET: отображение пустой формы
-    - POST: валидация, сохранение объекта, загрузка файла (multipart/form-data)
+    Создание новой заметки на базе CreateView и существующей формы NoteForm.
+    Назначает владельца заметки на стороне сервера.
     """
-    if request.method == "POST":
-        form = NoteForm(request.POST, request.FILES)
-        if form.is_valid():
-            note = form.save(commit=False)
-            if request.user.is_authenticated:
-                note.user = request.user
-            else:
-                default_user = User.objects.first()
-                if default_user:
-                    note.user = default_user
-            note.save()
-            messages.success(request, f'Заметка «{note.title}» успешно создана.')
-            return redirect(note.get_absolute_url())
-    else:
-        form = NoteForm()
 
-    return render(
-        request,
-        "notes_app/note_form.html",
-        {
-            "form": form,
-            "title": "Создание новой заметки",
-            "button_text": "Создать заметку",
-        },
-    )
+    model = Note
+    form_class = NoteForm
+    template_name = "notes_app/note_form.html"
+    title = "Создание новой заметки"
+    button_text = "Создать заметку"
+
+    def form_valid(self, form):
+        _assign_owner(self.request, form.instance)
+        response = super().form_valid(form)
+        messages.success(self.request, f'Заметка «{self.object.title}» успешно создана.')
+        return response
 
 
-def note_update(request, note_id: int):
+class NoteUpdateView(DataMixin, UpdateView):
     """
-    Редактирование существующей заметки через ModelForm (instance=note):
-    - GET: предзаполнение формы данными существующего объекта
-    - POST: валидация и сохранение изменений
+    Редактирование существующей заметки на базе UpdateView и NoteForm.
     """
-    note = get_object_or_404(Note, id=note_id)
 
-    if request.method == "POST":
-        form = NoteForm(request.POST, request.FILES, instance=note)
-        if form.is_valid():
-            form.save()
-            messages.success(request, f'Заметка «{note.title}» успешно обновлена.')
-            return redirect(note.get_absolute_url())
-    else:
-        form = NoteForm(instance=note)
+    model = Note
+    form_class = NoteForm
+    template_name = "notes_app/note_form.html"
+    pk_url_kwarg = "note_id"
+    context_object_name = "note"
+    button_text = "Сохранить изменения"
 
-    return render(
-        request,
-        "notes_app/note_form.html",
-        {
-            "form": form,
-            "note": note,
-            "title": f"Редактирование заметки: {note.title}",
-            "button_text": "Сохранить изменения",
-        },
-    )
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_user_context(
+            **context,
+            title=f"Редактирование заметки: {self.object.title}",
+        )
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, f'Заметка «{self.object.title}» успешно обновлена.')
+        return response
 
 
 @require_POST
@@ -180,137 +167,121 @@ def note_delete(request, note_id: int):
 
 
 # ---------------------------------------------------------------------
-# 2. НАПОМИНАНИЯ (REMINDERS)
+# 2. НАПОМИНАНИЯ (REMINDERS — CBV + DataMixin + POST-обработка)
 # ---------------------------------------------------------------------
 
-def reminders_list(request):
+class ReminderListView(DataMixin, ListView):
     """
-    Список напоминаний с поддержкой формы фильтрации ReminderFilterForm (forms.Form):
+    Список напоминаний на базе ListView и DataMixin с формой фильтрации ReminderFilterForm:
     - валидация GET-параметров через form.is_valid()
     - безопасное извлечение проверенных значений через form.cleaned_data
-    - фильтрация по дате, категории, статусу, приоритету
-    - сортировка по белому списку
-    - постраничный вывод (Paginator)
+    - фильтрация по дате, категории, статусу, приоритету и сортировка по белому списку
+    - постраничный вывод с сохранением параметров фильтрации
     """
-    has_params = bool(request.GET)
-    filter_form = ReminderFilterForm(request.GET if has_params else None)
-    queryset = Reminder.objects.select_related("note", "category", "user").all()
 
-    if has_params and filter_form.is_valid():
-        date_val = filter_form.cleaned_data.get("date")
-        category_val = filter_form.cleaned_data.get("category")
-        status_val = filter_form.cleaned_data.get("status")
-        priority_val = filter_form.cleaned_data.get("priority")
-        sort_val = filter_form.cleaned_data.get("sort")
+    model = Reminder
+    template_name = "notes_app/reminders_list.html"
+    context_object_name = "reminders"
+    title = "Напоминания"
+    paginate_by = 5
 
-        if date_val:
-            queryset = queryset.filter(due_date=date_val)
-        if category_val:
-            queryset = queryset.filter(category=category_val)
-        if status_val:
-            queryset = queryset.filter(status=status_val)
-        if priority_val:
-            queryset = queryset.filter(priority=priority_val)
+    def get_queryset(self):
+        has_params = bool(self.request.GET)
+        self.filter_form = ReminderFilterForm(self.request.GET if has_params else None)
+        queryset = Reminder.objects.select_related("note", "category", "user").all()
 
-        valid_sorts = {
-            "due_date": ("is_completed", "due_date", "due_time"),
-            "priority": ("-priority", "due_date"),
-            "title": ("title", "due_date"),
-        }
-        order_fields = valid_sorts.get(sort_val, ("is_completed", "due_date", "due_time"))
-        queryset = queryset.order_by(*order_fields)
-    else:
-        # При пустом запросе или некорректных GET-параметрах возвращается базовый порядок
-        queryset = queryset.order_by("is_completed", "due_date", "due_time")
+        if has_params and self.filter_form.is_valid():
+            date_val = self.filter_form.cleaned_data.get("date")
+            category_val = self.filter_form.cleaned_data.get("category")
+            status_val = self.filter_form.cleaned_data.get("status")
+            priority_val = self.filter_form.cleaned_data.get("priority")
+            sort_val = self.filter_form.cleaned_data.get("sort")
 
-    paginator = Paginator(queryset, 5)
-    page_number = request.GET.get("page")
-    page_obj = paginator.get_page(page_number)
+            if date_val:
+                queryset = queryset.filter(due_date=date_val)
+            if category_val:
+                queryset = queryset.filter(category=category_val)
+            if status_val:
+                queryset = queryset.filter(status=status_val)
+            if priority_val:
+                queryset = queryset.filter(priority=priority_val)
 
-    return render(
-        request,
-        "notes_app/reminders_list.html",
-        {
-            "reminders": page_obj,
-            "page_obj": page_obj,
-            "filter_form": filter_form,
-            "total_count": queryset.count(),
-        },
-    )
+            valid_sorts = {
+                "due_date": ("is_completed", "due_date", "due_time"),
+                "priority": ("-priority", "due_date"),
+                "title": ("title", "due_date"),
+            }
+            order_fields = valid_sorts.get(sort_val, ("is_completed", "due_date", "due_time"))
+            return queryset.order_by(*order_fields)
+
+        return queryset.order_by("is_completed", "due_date", "due_time")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_user_context(
+            **context,
+            filter_form=self.filter_form,
+        )
 
 
-def reminder_create(request):
+class ReminderCreateView(DataMixin, CreateView):
     """
-    Создание нового напоминания через ModelForm:
-    - GET: пустая форма
-    - POST: валидация срока исполнения и проверка на конфликты расписания
+    Создание нового напоминания на базе CreateView и ReminderForm.
+    Сохраняет серверную проверку срока исполнения и конфликтов расписания.
     """
-    if request.method == "POST":
-        form = ReminderForm(request.POST)
-        if form.is_valid():
-            reminder = form.save(commit=False)
-            if request.user.is_authenticated:
-                reminder.user = request.user
-            else:
-                default_user = User.objects.first()
-                if default_user:
-                    reminder.user = default_user
-            reminder.save()
-            messages.success(request, f'Напоминание «{reminder.title}» успешно создано.')
-            return redirect("reminders_list")
-    else:
-        initial = {}
-        note_id = request.GET.get("note")
+
+    model = Reminder
+    form_class = ReminderForm
+    template_name = "notes_app/reminder_form.html"
+    success_url = reverse_lazy("reminders_list")
+    title = "Создание нового напоминания"
+    button_text = "Создать напоминание"
+
+    def get_initial(self):
+        initial = super().get_initial()
+        note_id = self.request.GET.get("note")
         if note_id and note_id.isdigit():
             initial["note"] = note_id
-        form = ReminderForm(initial=initial)
+        return initial
 
-    return render(
-        request,
-        "notes_app/reminder_form.html",
-        {
-            "form": form,
-            "title": "Создание нового напоминания",
-            "button_text": "Создать напоминание",
-        },
-    )
+    def form_valid(self, form):
+        _assign_owner(self.request, form.instance)
+        response = super().form_valid(form)
+        messages.success(self.request, f'Напоминание «{self.object.title}» успешно создано.')
+        return response
 
 
-def reminder_update(request, reminder_id: int):
+class ReminderUpdateView(DataMixin, UpdateView):
     """
-    Редактирование существующего напоминания через ModelForm:
-    - предзаполнение формы данными напоминания
-    - исключение текущего напоминания из проверки конфликтов (exclude(pk=instance.pk))
+    Редактирование существующего напоминания на базе UpdateView и ReminderForm.
     """
-    reminder = get_object_or_404(Reminder, id=reminder_id)
 
-    if request.method == "POST":
-        form = ReminderForm(request.POST, instance=reminder)
-        if form.is_valid():
-            form.save()
-            messages.success(request, f'Напоминание «{reminder.title}» успешно обновлено.')
-            return redirect("reminders_list")
-    else:
-        form = ReminderForm(instance=reminder)
+    model = Reminder
+    form_class = ReminderForm
+    template_name = "notes_app/reminder_form.html"
+    pk_url_kwarg = "reminder_id"
+    context_object_name = "reminder"
+    success_url = reverse_lazy("reminders_list")
+    button_text = "Сохранить изменения"
 
-    return render(
-        request,
-        "notes_app/reminder_form.html",
-        {
-            "form": form,
-            "reminder": reminder,
-            "title": f"Редактирование напоминания: {reminder.title}",
-            "button_text": "Сохранить изменения",
-        },
-    )
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_user_context(
+            **context,
+            title=f"Редактирование напоминания: {self.object.title}",
+        )
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, f'Напоминание «{self.object.title}» успешно обновлено.')
+        return response
 
 
 @require_POST
 def reminder_cancel(request, reminder_id: int):
     """
-    Отмена напоминания с переводом статуса в CANCELLED.
+    Отмена напоминания с переводом статуса в CANCELLED (без удаления записи из БД).
     Защищено декоратором @require_POST (возвращает 405 Method Not Allowed при попытке GET-запроса).
-    Отменённые напоминания освобождают время и не блокируют создание новых.
     """
     reminder = get_object_or_404(Reminder, id=reminder_id)
     reminder.status = Reminder.Status.CANCELLED
@@ -334,7 +305,6 @@ def reminders_by_date(request):
     else:
         target_date = date.today()
 
-    # 4.1 Фильтрация по дате
     reminders = (
         Reminder.objects.filter(due_date=target_date)
         .select_related("category", "note")
@@ -358,7 +328,6 @@ def reminders_with_notes(request):
     Отображение напоминаний вместе со связанными заметками и категориями.
     Использует select_related() вместо ручного SQL LEFT JOIN.
     """
-    # 5.1 Работа со связями и сортировка по связанной модели
     reminders = (
         Reminder.objects.select_related("note", "category", "user")
         .order_by("category__name", "due_date", "due_time")
@@ -372,7 +341,7 @@ def reminders_with_notes(request):
 
 def reminder_search(request):
     """
-    Поиск напоминаний по выбранной дате или строковому запросу.
+    Поиск напоминаний по выбранной дате.
     """
     raw_date = request.GET.get("date", "").strip()
     selected_date = None
@@ -385,7 +354,6 @@ def reminder_search(request):
         except ValueError:
             error = "Введите дату в корректном формате (ГГГГ-ММ-ДД)."
         else:
-            # 6.1 Фильтрация по дате через ORM
             reminders = (
                 Reminder.objects.filter(due_date=selected_date)
                 .select_related("category", "note")
@@ -406,59 +374,57 @@ def reminder_search(request):
 
 
 # ---------------------------------------------------------------------
-# 3. СТАТИСТИКА И АГРЕГАЦИЯ (AGGREGATE & ANNOTATE)
+# 3. СТАТИСТИКА И АГРЕГАЦИЯ (CBV TemplateView + DataMixin)
 # ---------------------------------------------------------------------
 
-def statistics(request):
+class StatisticsView(DataMixin, TemplateView):
     """
-    Сводная аналитика проекта средствами Django ORM:
-    - aggregate() для общих показателей (всего, выполнено, активно)
-    - annotate() для подсчета связанных объектов по категориям
-    - values() + annotate() для группировки напоминаний по приоритетам
+    Сводная аналитика проекта средствами Django ORM на базе TemplateView и DataMixin.
     """
-    # 7.1 Сводные показатели через aggregate()
-    counts = Reminder.objects.aggregate(
-        total_reminders=Count("id"),
-        completed_reminders=Count("id", filter=Q(status=Reminder.Status.COMPLETED)),
-        active_reminders=Count("id", filter=Q(status=Reminder.Status.ACTIVE)),
-        cancelled_reminders=Count("id", filter=Q(status=Reminder.Status.CANCELLED)),
-        critical_reminders=Count("id", filter=Q(is_critical=True)),
-    )
 
-    note_counts = Note.objects.aggregate(
-        total_notes=Count("id"),
-        pinned_notes=Count("id", filter=Q(is_pinned=True)),
-    )
+    template_name = "notes_app/statistics.html"
+    title = "Статистика"
 
-    counts["total_notes"] = note_counts["total_notes"]
-    counts["pinned_notes"] = note_counts["pinned_notes"]
-    counts["total_categories"] = Category.objects.count()
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
 
-    # 7.2 Аннотирование категорий количеством заметок и напоминаний
-    category_stats = (
-        Category.objects.annotate(
-            notes_count=Count("notes", distinct=True),
-            reminders_count=Count("reminders", distinct=True),
+        counts = Reminder.objects.aggregate(
+            total_reminders=Count("id"),
+            completed_reminders=Count("id", filter=Q(status=Reminder.Status.COMPLETED)),
+            active_reminders=Count("id", filter=Q(status=Reminder.Status.ACTIVE)),
+            cancelled_reminders=Count("id", filter=Q(status=Reminder.Status.CANCELLED)),
+            critical_reminders=Count("id", filter=Q(is_critical=True)),
         )
-        .order_by("-notes_count", "name")
-    )
 
-    # 7.3 Группировка напоминаний по приоритетам через values() + annotate()
-    priority_stats = (
-        Reminder.objects.values("priority")
-        .annotate(reminders_count=Count("id"))
-        .order_by("-reminders_count")
-    )
+        note_counts = Note.objects.aggregate(
+            total_notes=Count("id"),
+            pinned_notes=Count("id", filter=Q(is_pinned=True)),
+        )
 
-    return render(
-        request,
-        "notes_app/statistics.html",
-        {
-            "counts": counts,
-            "category_stats": category_stats,
-            "priority_stats": priority_stats,
-        },
-    )
+        counts["total_notes"] = note_counts["total_notes"]
+        counts["pinned_notes"] = note_counts["pinned_notes"]
+        counts["total_categories"] = Category.objects.count()
+
+        category_stats = (
+            Category.objects.annotate(
+                notes_count=Count("notes", distinct=True),
+                reminders_count=Count("reminders", distinct=True),
+            )
+            .order_by("-notes_count", "name")
+        )
+
+        priority_stats = (
+            Reminder.objects.values("priority")
+            .annotate(reminders_count=Count("id"))
+            .order_by("-reminders_count")
+        )
+
+        return self.get_user_context(
+            **context,
+            counts=counts,
+            category_stats=category_stats,
+            priority_stats=priority_stats,
+        )
 
 
 # ---------------------------------------------------------------------

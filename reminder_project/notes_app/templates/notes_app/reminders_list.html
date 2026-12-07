@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Напоминания — Reminder{% endblock %}
+{% block title %}{{ title|default:"Напоминания" }} — Reminder{% endblock %}
 
 {% block content %}
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
@@ -148,19 +148,19 @@
     </tbody>
 </table>
 
-<!-- Постраничная навигация (Paginator с сохранением GET-параметров) -->
+<!-- Постраничная навигация (Paginator с сохранением GET-параметров через DataMixin) -->
 {% if page_obj.has_other_pages %}
     <div class="pagination">
         {% if page_obj.has_previous %}
-            <a href="?page=1{% for key, val in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ val }}{% endif %}{% endfor %}" class="btn btn-outline btn-sm">В начало</a>
-            <a href="?page={{ page_obj.previous_page_number }}{% for key, val in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ val }}{% endif %}{% endfor %}" class="btn btn-outline btn-sm">Назад</a>
+            <a href="?page=1{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">В начало</a>
+            <a href="?page={{ page_obj.previous_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">Назад</a>
         {% endif %}
 
         <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
 
         {% if page_obj.has_next %}
-            <a href="?page={{ page_obj.next_page_number }}{% for key, val in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ val }}{% endif %}{% endfor %}" class="btn btn-outline btn-sm">Вперед</a>
-            <a href="?page={{ page_obj.paginator.num_pages }}{% for key, val in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ val }}{% endif %}{% endfor %}" class="btn btn-outline btn-sm">В конец</a>
+            <a href="?page={{ page_obj.next_page_number }}{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">Вперед</a>
+            <a href="?page={{ page_obj.paginator.num_pages }}{% if query_params %}&{{ query_params }}{% endif %}" class="btn btn-outline btn-sm">В конец</a>
         {% endif %}
     </div>
 {% endif %}
